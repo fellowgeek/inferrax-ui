@@ -8,10 +8,13 @@
 
 Inferrax UI is a free, open-source SwiftUI app by **Erfan Reed** for Apple silicon. The app bundles [Inferrax](https://github.com/erfanzar/inferrax), the Rust and Metal inference engine by **Erfan Zare Chavoshi**. Choose a model and send your first message without installing a CLI, Python or a separate server.
 
-**[Download Inferrax UI for macOS (.dmg)][dmg]** · [Choose a model](#choose-a-model) · [Local API](#local-api) · [Build from source](#build-from-source)
+**[Download Inferrax UI 0.3.3 for macOS (.zip)][download]** · [Release notes](https://github.com/fellowgeek/inferrax-ui/releases/tag/0.3.3)
 
-<!-- SIGNED_DMG_URL: Replace the destination on the next line when the signed disk image is published. -->
-[dmg]: #download-status
+Signed with Apple Developer ID · Apple silicon · macOS 15 or later
+
+[Get started](#get-started) · [Choose a model](#choose-a-model) · [Local API](#local-api) · [Build from source](#build-from-source)
+
+[download]: https://github.com/fellowgeek/inferrax-ui/releases/download/0.3.3/Inferrax.UI.app.zip
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png">
@@ -22,15 +25,11 @@ Inferrax UI is a free, open-source SwiftUI app by **Erfan Reed** for Apple silic
 
 *[Light appearance](docs/screenshots/chat.png) · [Dark appearance](docs/screenshots/chat-dark.png)*
 
-## Download status
-
-The signed disk image is coming soon. Until it is available, you can [build the app in Xcode or from Terminal](#build-from-source).
-
 ## Get started
 
 You need an **Apple silicon Mac** running **macOS 15 or later**, a compatible Metal runtime, and enough storage and unified memory for your model. The app includes the engine. Model weights are a separate download. Once you have a complete local model, you can chat offline.
 
-1. Open `Inferrax UI.dmg`, drag **Inferrax UI** into **Applications**, and launch it. If you built the app locally, open the app in `dist/` instead.
+1. [Download the signed app][download] and double-click `Inferrax.UI.app.zip` to extract it. Drag **Inferrax UI** into **Applications** and open it.
 2. Click **Browse models**. For a first run, download **Qwen3.5 2B**. Choose **0.8B** for the smallest download, or **Add folder** if you already have a compatible model.
 3. Click **Open chat**. Confirm the model name below the message field, type a question, and press **Return**. The first message starts the local server and loads the model, which can take a moment.
 4. Close the window when you're done. The app stays in the menu bar. Click the monochrome Inferrax icon to reopen the window, or right-click it for **New Chat**, **Local API**, **About Inferrax UI** and **Quit**.
@@ -265,7 +264,7 @@ It checks server startup, attaching to an existing server, streaming, token coun
 - The app icon comes from [Assets/InferraxUI.png](Assets/InferraxUI.png), a 1024 × 1024 PNG. Both build paths generate the icon sizes. The menu bar uses a monochrome [template symbol](Sources/InferraxApp/Identity.swift) that macOS tints automatically.
 - Local builds use ad hoc signing. For distribution, set `SIGN_IDENTITY` to your Developer ID Application identity and run `./build.sh --dmg`. Notarize and staple the disk image, then regenerate the checksum for the final file.
 - Check the bundle identifier, version and minimum OS. Test installation and first launch on a clean Mac, verify the catalog and review the bundled license and third-party notices. Keep model weights out of the release.
-- Publish the source, signed disk image and matching checksum. Update the download link and status above. The generated `dist/` and `.build/` directories are excluded from version control.
+- Publish the signed app as a ZIP or disk image alongside the source and matching checksum. Update the version, download link, release notes link and installation steps above. The generated `dist/` and `.build/` directories are excluded from version control.
 
 ## Credits and license
 
