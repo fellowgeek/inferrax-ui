@@ -1,0 +1,121 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A601B13520E09FC2DDC13601 = {
+			isa = PBXProject;
+			buildConfigurationList = A601B13520E09FC2DDC13602;
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = A601B13520E09FC2DDC13603;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A601B13520E09FC2DDC13604;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A601B13520E09FC2DDC13605);
+		};
+		A601B13520E09FC2DDC13603 = {
+			isa = PBXGroup;
+			children = (A601B13520E09FC2DDC13606, A601B13520E09FC2DDC13607, A601B13520E09FC2DDC13608, A601B13520E09FC2DDC13604);
+			sourceTree = "<group>";
+		};
+		A601B13520E09FC2DDC13604 = {
+			isa = PBXGroup;
+			children = (A601B13520E09FC2DDC13609);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A601B13520E09FC2DDC13606 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources/InferraxApp;
+			sourceTree = "<group>";
+		};
+		A601B13520E09FC2DDC13607 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A601B13520E09FC2DDC13608 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		A601B13520E09FC2DDC13609 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Inferrax UI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A601B13520E09FC2DDC13605 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A601B13520E09FC2DDC13610;
+			buildPhases = (A601B13520E09FC2DDC13611, A601B13520E09FC2DDC13612, A601B13520E09FC2DDC13613, A601B13520E09FC2DDC13614);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A601B13520E09FC2DDC13606);
+			name = "Inferrax UI";
+			productName = "Inferrax UI";
+			productReference = A601B13520E09FC2DDC13609;
+			productType = "com.apple.product-type.application";
+		};
+		A601B13520E09FC2DDC13611 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A601B13520E09FC2DDC13612 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A601B13520E09FC2DDC13613 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A601B13520E09FC2DDC13614 = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Bundle Inferrax engine, icon and notices";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/inferrax-server", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/InferraxUI.icns", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/ThirdPartyNotices.txt", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/LICENSE");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "bash \"$SRCROOT/Tools/bundle.sh\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\" \"$DERIVED_FILE_DIR\" \"$EXPANDED_CODE_SIGN_IDENTITY\"\n";
+		};
+		A601B13520E09FC2DDC13602 = {isa = XCConfigurationList; buildConfigurations = (A601B13520E09FC2DDC13615, A601B13520E09FC2DDC13616); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A601B13520E09FC2DDC13610 = {isa = XCConfigurationList; buildConfigurations = (A601B13520E09FC2DDC13617, A601B13520E09FC2DDC13618); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A601B13520E09FC2DDC13615 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		A601B13520E09FC2DDC13616 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		A601B13520E09FC2DDC13617 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.inferrax.mac;
+				PRODUCT_MODULE_NAME = InferraxApp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		A601B13520E09FC2DDC13618 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.inferrax.mac;
+				PRODUCT_MODULE_NAME = InferraxApp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+	};
+	rootObject = A601B13520E09FC2DDC13601;
+}

@@ -1,0 +1,227 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -14,3 +14,4 @@
+ surgecore = { path = "vendor/surgecore" }
+ serde_json = "1"
+ tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
++rand = "0.9"
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -302,6 +302,7 @@
+ dependencies = [
+  "half",
+  "memmap2",
++ "rand",
+  "safetensors",
+  "serde_json",
+  "surgecore",
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -11,6 +11,7 @@
+ mod qwen;
+ mod qwen35;
+ mod qwen4;
++mod sampling;
+ pub mod scheduler;
+ pub mod server;
+ pub mod ui;
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -1380,6 +1380,7 @@
+         prompt: Vec<u32>,
+         checkpoints: Vec<usize>,
+         max_tokens: usize,
++        sampler: Option<crate::sampling::Sampler>,
+         ack: mpsc::SyncSender<Result<CacheLookup, String>>,
+         tx: mpsc::Sender<TokenEvent>,
+     },
+@@ -1542,6 +1543,7 @@
+         prompt: Vec<u32>,
+         checkpoints: Vec<usize>,
+         max_tokens: usize,
++        body: &Value,
+     ) -> Result<(CacheLookup, mpsc::Receiver<TokenEvent>), String> {
+         let prompt_tokens = prompt.len();
+         let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+@@ -1551,6 +1553,7 @@
+             prompt,
+             checkpoints,
+             max_tokens,
++            sampler: crate::sampling::Sampler::parse(body)?,
+             ack: ack_tx,
+             tx,
+         });
+@@ -1851,9 +1854,10 @@
+                                 prompt,
+                                 checkpoints,
+                                 max_tokens,
++                                sampler,
+                                 ack,
+                                 tx,
+-                            } => match sched.submit_with_checkpoints(&id, prompt, max_tokens, &checkpoints) {
++                            } => match sched.submit_with_sampler(&id, prompt, max_tokens, &checkpoints, sampler) {
+                                 Ok(lookup) => {
+                                     total_requests += 1;
+                                     clients.insert(id, tx);
+@@ -2324,6 +2328,7 @@
+     let mut supported_params = vec![
+         "max_tokens",
+         "max_completion_tokens",
++        "temperature", "top_p", "top_k", "seed",
+         "stop",
+         "tools",
+         "tool_choice",
+@@ -2458,6 +2463,7 @@
+                 &json!({
+                     "status": "ok",
+                     "engine": "inferrax",
++                    "supports_sampling": true,
+                     "model": state.config.model_name,
+                     "template": template,
+                     "thinking": state.config.default_thinking,
+@@ -3197,6 +3203,7 @@
+         prompt_ids,
+         checkpoints,
+         max_tokens,
++        &val,
+     ) {
+         Ok(v) => v,
+         Err(e) => {
+@@ -3616,6 +3623,7 @@
+         prompt_ids,
+         Vec::new(),
+         max_tokens,
++        &val,
+     ) {
+         Ok(v) => v,
+         Err(e) => {
+@@ -4094,6 +4102,7 @@
+         prompt_ids,
+         checkpoints,
+         max_tokens,
++        &val,
+     ) {
+         Ok(v) => v,
+         Err(e) => {
+--- a/src/scheduler.rs
++++ b/src/scheduler.rs
+@@ -32,6 +32,7 @@
+ }
+ 
+ struct Sequence<'a> {
++    sampler: Option<crate::sampling::Sampler>,
+     id: String,
+     decoder: Option<Decoder<'a>>,
+     dflash: Option<dflash2::Session>,
+@@ -295,6 +296,17 @@
+         max_new: usize,
+         checkpoints: &[usize],
+     ) -> Result<CacheLookup, String> {
++        self.submit_with_sampler(id, tokens, max_new, checkpoints, None)
++    }
++
++    pub(crate) fn submit_with_sampler(
++        &mut self,
++        id: &str,
++        tokens: Vec<u32>,
++        max_new: usize,
++        checkpoints: &[usize],
++        sampler: Option<crate::sampling::Sampler>,
++    ) -> Result<CacheLookup, String> {
+         self.healthy()?;
+         if self.ids.contains_key(id) || self.pending.iter().any(|e| e.id == id) {
+             return Err(format!("duplicate request id: {id}"));
+@@ -308,7 +320,8 @@
+         let mut best_miss_len = 0usize;
+         let mut best_miss_entry_idx: Option<usize> = None;
+ 
+-        if self.prefix_cache_cap > 0 && !tokens.is_empty() && max_new > 0 && tokens.len() <= self.context_limit {
++        // Seeded requests always start with fresh decoder state.
++        if sampler.is_none() && self.prefix_cache_cap > 0 && !tokens.is_empty() && max_new > 0 && tokens.len() <= self.context_limit {
+             // (entry_idx, match_len, Option<snap_idx>)
+             let mut best: Option<(usize, usize, Option<usize>)> = None;
+             for (idx, e) in self.prefix_cache.iter().enumerate() {
+@@ -444,6 +457,7 @@
+         };
+         self.ids.insert(id.to_owned(), handle);
+         self.sequences.insert(handle, Sequence {
++            sampler,
+             id: id.to_owned(),
+             decoder,
+             dflash,
+@@ -464,7 +478,7 @@
+     }
+ 
+     fn maybe_cache_sequence(&mut self, mut seq: Sequence<'a>) {
+-        if self.prefix_cache_cap == 0 || seq.computed == 0 || seq.fed_tokens.len() != seq.computed {
++        if seq.sampler.is_some() || self.prefix_cache_cap == 0 || seq.computed == 0 || seq.fed_tokens.len() != seq.computed {
+             return;
+         }
+         let Some(decoder) = seq.decoder else { return };
+@@ -560,9 +574,13 @@
+             // Keep verification windows intact. Unlike a prompt chunk, every
+             // position projects a logit row and the whole window must fit.
+             let verify = !plan.drafts(first).is_empty();
++            // A sampled row needs full logits. Keep greedy rows batched as before.
++            let sampling = self.sequences[&plan.handles[first]].sampler.is_some();
+             let mut last = first + 1;
+             let mut positions = plan.scheduled[first] as usize;
+-            while last < plan.len() && last - first < group_size && plan.drafts(last).is_empty() != verify {
++            while !sampling && last < plan.len() && last - first < group_size
++                && self.sequences[&plan.handles[last]].sampler.is_none()
++                && plan.drafts(last).is_empty() != verify {
+                 positions += plan.scheduled[last] as usize;
+                 if verify && positions > Qwen4::BATCH_ROWS { break; }
+                 last += 1;
+@@ -599,7 +617,15 @@
+             };
+             let target_start = time_target.then(std::time::Instant::now);
+             let mut mid_snaps: Vec<crate::decoder::PromptSnapshot> = Vec::new();
+-            let mut outputs = if verify {
++            let mut outputs = if sampling {
++                let sampler = self.sequences.get_mut(&plan.handles[first])
++                    .and_then(|seq| seq.sampler.as_mut()).ok_or("missing sampler")?;
++                active.iter_mut().zip(emits).map(|((decoder, tokens), emit)| {
++                    let logits = decoder.prefill(tokens)?;
++                    let ids = if emit { vec![sampler.next(&logits)?] } else { Vec::new() };
++                    Ok((ids, 0, 0, Vec::new()))
++                }).collect::<Vec<_>>()
++            } else if verify {
+                 Decoder::verify_chunks_capturing(&mut active, capture_layers)
+             } else {
+                 let single_cps: Vec<usize> = if self.prefix_cache_cap > 0 && last - first == 1 && active.len() == 1 {
+@@ -699,7 +725,7 @@
+                             }
+                         }
+                         sequence.computed += advanced;
+-                        if self.prefix_cache_cap > 0 {
++                        if !sampling && self.prefix_cache_cap > 0 {
+                             sequence.fed_tokens.extend_from_slice(&chunk_tokens[..advanced]);
+                             if !verify {
+                                 if !mid_snaps.is_empty() && i == first {
+@@ -722,7 +748,7 @@
+                         }
+                         let start = sampled.len();
+                         sampled.extend(ids.iter().map(|&id| id as i32));
+-                        if !ids.is_empty() && plan.num_draft_tokens_next > 0 && sequence.computed >= sequence.resume_drafting {
++                        if !sampling && !ids.is_empty() && plan.num_draft_tokens_next > 0 && sequence.computed >= sequence.resume_drafting {
+                             let req = self.core.request(handle).ok_or("scheduled request disappeared")?;
+                             let remaining = (req.max_tokens - req.num_output()).max(0) as usize;
+                             let cap = (plan.num_draft_tokens_next as usize)
+@@ -887,14 +913,14 @@
+             Some(decoder) => decoder,
+             None => {
+                 let mut d = self.checkpoint.decoder_with_max_model_len(self.max_model_len_override)?;
+-                if self.builtin_mtp {
++                if sequence.sampler.is_none() && self.builtin_mtp {
+                     d.enable_mtp();
+                 }
+                 d
+             }
+         };
+         if let Some(df) = self.dflash {
+-            if sequence.dflash.is_none() {
++            if sequence.sampler.is_none() && sequence.dflash.is_none() {
+                 let mut session = df.session()?;
+                 session.observe_i32(&request.tokens);
+                 sequence.dflash = Some(session);
