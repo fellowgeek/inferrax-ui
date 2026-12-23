@@ -18,7 +18,9 @@ Inferrax UI is a free, open-source SwiftUI app by **Erfan Reed** for Apple silic
   <img src="docs/screenshots/chat.png" alt="Inferrax UI answering a Swift question, with highlighted code, token usage, generation speed and engine memory">
 </picture>
 
-*An example reply generated locally with Qwen4 35B A3B. [Light appearance](docs/screenshots/chat.png) · [Dark appearance](docs/screenshots/chat-dark.png)*
+*Qwen4 35B A3B on an Apple M5 Max with greedy decoding and DFlash2. The first run averaged 79.2 tok/s. The screenshot shows the fastest of five runs on the same prompt, 357.7 tok/s with a warm cache.*
+
+*[Light appearance](docs/screenshots/chat.png) · [Dark appearance](docs/screenshots/chat-dark.png)*
 
 ## Download status
 
