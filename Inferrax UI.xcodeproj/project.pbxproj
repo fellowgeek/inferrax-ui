@@ -1,121 +1,301 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	classes = {};
+	classes = {
+	};
 	objectVersion = 77;
 	objects = {
-		A601B13520E09FC2DDC13601 = {
-			isa = PBXProject;
-			buildConfigurationList = A601B13520E09FC2DDC13602;
-			developmentRegion = en;
-			knownRegions = (en, Base);
-			mainGroup = A601B13520E09FC2DDC13603;
-			preferredProjectObjectVersion = 77;
-			productRefGroup = A601B13520E09FC2DDC13604;
-			projectDirPath = "";
-			projectRoot = "";
-			targets = (A601B13520E09FC2DDC13605);
-		};
-		A601B13520E09FC2DDC13603 = {
-			isa = PBXGroup;
-			children = (A601B13520E09FC2DDC13606, A601B13520E09FC2DDC13607, A601B13520E09FC2DDC13608, A601B13520E09FC2DDC13604);
-			sourceTree = "<group>";
-		};
-		A601B13520E09FC2DDC13604 = {
-			isa = PBXGroup;
-			children = (A601B13520E09FC2DDC13609);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		A601B13520E09FC2DDC13606 = {
+
+/* Begin PBXFileReference section */
+		A601B13520E09FC2DDC13607 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A601B13520E09FC2DDC13608 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		A601B13520E09FC2DDC13609 /* Inferrax UI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Inferrax UI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A601B13520E09FC2DDC13606 /* Sources/InferraxApp */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Sources/InferraxApp;
 			sourceTree = "<group>";
 		};
-		A601B13520E09FC2DDC13607 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A601B13520E09FC2DDC13608 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
-		A601B13520E09FC2DDC13609 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Inferrax UI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		A601B13520E09FC2DDC13605 = {
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A601B13520E09FC2DDC13612 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A601B13520E09FC2DDC13603 = {
+			isa = PBXGroup;
+			children = (
+				A601B13520E09FC2DDC13606 /* Sources/InferraxApp */,
+				A601B13520E09FC2DDC13607 /* Info.plist */,
+				A601B13520E09FC2DDC13608 /* README.md */,
+				A601B13520E09FC2DDC13604 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A601B13520E09FC2DDC13604 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A601B13520E09FC2DDC13609 /* Inferrax UI.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A601B13520E09FC2DDC13605 /* Inferrax UI */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A601B13520E09FC2DDC13610;
-			buildPhases = (A601B13520E09FC2DDC13611, A601B13520E09FC2DDC13612, A601B13520E09FC2DDC13613, A601B13520E09FC2DDC13614);
-			buildRules = ();
-			dependencies = ();
-			fileSystemSynchronizedGroups = (A601B13520E09FC2DDC13606);
+			buildConfigurationList = A601B13520E09FC2DDC13610 /* Build configuration list for PBXNativeTarget "Inferrax UI" */;
+			buildPhases = (
+				A601B13520E09FC2DDC13611 /* Sources */,
+				A601B13520E09FC2DDC13612 /* Frameworks */,
+				A601B13520E09FC2DDC13613 /* Resources */,
+				A601B13520E09FC2DDC13614 /* Bundle Inferrax engine, icon and notices */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A601B13520E09FC2DDC13606 /* Sources/InferraxApp */,
+			);
 			name = "Inferrax UI";
 			productName = "Inferrax UI";
-			productReference = A601B13520E09FC2DDC13609;
+			productReference = A601B13520E09FC2DDC13609 /* Inferrax UI.app */;
 			productType = "com.apple.product-type.application";
 		};
-		A601B13520E09FC2DDC13611 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A601B13520E09FC2DDC13612 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A601B13520E09FC2DDC13613 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		A601B13520E09FC2DDC13614 = {
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A601B13520E09FC2DDC13601 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = A601B13520E09FC2DDC13602 /* Build configuration list for PBXProject "Inferrax UI" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A601B13520E09FC2DDC13603;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A601B13520E09FC2DDC13604 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A601B13520E09FC2DDC13605 /* Inferrax UI */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A601B13520E09FC2DDC13613 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A601B13520E09FC2DDC13614 /* Bundle Inferrax engine, icon and notices */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
-			files = ();
-			inputPaths = ();
+			files = (
+			);
+			inputPaths = (
+			);
 			name = "Bundle Inferrax engine, icon and notices";
-			outputPaths = ("$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/inferrax-server", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/InferraxUI.icns", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/ThirdPartyNotices.txt", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/LICENSE");
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/inferrax-server",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/InferraxUI.icns",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/ThirdPartyNotices.txt",
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/LICENSE",
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "bash \"$SRCROOT/Tools/bundle.sh\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\" \"$DERIVED_FILE_DIR\" \"$EXPANDED_CODE_SIGN_IDENTITY\"\n";
 		};
-		A601B13520E09FC2DDC13602 = {isa = XCConfigurationList; buildConfigurations = (A601B13520E09FC2DDC13615, A601B13520E09FC2DDC13616); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A601B13520E09FC2DDC13610 = {isa = XCConfigurationList; buildConfigurations = (A601B13520E09FC2DDC13617, A601B13520E09FC2DDC13618); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A601B13520E09FC2DDC13615 = {
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A601B13520E09FC2DDC13611 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A601B13520E09FC2DDC13615 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				ARCHS = arm64;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
-		A601B13520E09FC2DDC13616 = {
+		A601B13520E09FC2DDC13616 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				ARCHS = arm64;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
-		A601B13520E09FC2DDC13617 = {
+		A601B13520E09FC2DDC13617 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
+				AUTOMATION_APPLE_EVENTS = NO;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 7D4344PZ7V;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = com.inferrax.mac;
 				PRODUCT_MODULE_NAME = InferraxApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
 			};
 			name = Debug;
 		};
-		A601B13520E09FC2DDC13618 = {
+		A601B13520E09FC2DDC13618 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 7D4344PZ7V;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = com.inferrax.mac;
 				PRODUCT_MODULE_NAME = InferraxApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 			};
 			name = Release;
 		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A601B13520E09FC2DDC13602 /* Build configuration list for PBXProject "Inferrax UI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A601B13520E09FC2DDC13615 /* Debug */,
+				A601B13520E09FC2DDC13616 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A601B13520E09FC2DDC13610 /* Build configuration list for PBXNativeTarget "Inferrax UI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A601B13520E09FC2DDC13617 /* Debug */,
+				A601B13520E09FC2DDC13618 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
 	};
-	rootObject = A601B13520E09FC2DDC13601;
+	rootObject = A601B13520E09FC2DDC13601 /* Project object */;
 }

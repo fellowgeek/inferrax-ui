@@ -18,7 +18,7 @@ cp Info.plist "$contents/"
 cp "$bin/InferraxApp" "$contents/MacOS/Inferrax UI"
 sign() {
     if [[ "$identity" == "-" ]]; then
-        codesign --force --sign - "$1"
+        codesign --force --options runtime --sign - "$1"
     else
         codesign --force --options runtime --timestamp --sign "$identity" "$1"
     fi
