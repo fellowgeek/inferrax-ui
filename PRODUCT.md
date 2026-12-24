@@ -8,7 +8,7 @@ macOS on Apple silicon
 
 ## Stack
 
-Swift with a bundled Inferrax Rust and Metal server.
+SwiftUI with bundled local servers for Inferrax (Rust and Metal) and llama.cpp (Gemma 3 text and image input).
 
 ## Users and purpose
 

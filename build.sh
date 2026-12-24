@@ -9,12 +9,19 @@ identity="${SIGN_IDENTITY:--}"
 app="dist/Inferrax UI.app"
 dmg="dist/Inferrax UI.dmg"
 contents="$app/Contents"
+# SwiftPM copies the plist without expanding Xcode build settings.
+xcode_config=Release
+if [[ "$config" == "debug" ]]; then xcode_config=Debug; fi
+bundle_id="$(xcodebuild -project 'Inferrax UI.xcodeproj' -target 'Inferrax UI' \
+    -configuration "$xcode_config" -showBuildSettings | awk '$1 == "PRODUCT_BUNDLE_IDENTIFIER" { print $3 }')"
+[[ -n "$bundle_id" ]] || { echo "Cannot determine the app bundle identifier." >&2; exit 1; }
 mkdir -p dist
 swift build -c "$config"
 bin="$(swift build -c "$config" --show-bin-path)"
 rm -rf "$app"
 bash Tools/bundle.sh "$contents" .build "$identity"
 cp Info.plist "$contents/"
+plutil -replace CFBundleIdentifier -string "$bundle_id" "$contents/Info.plist"
 cp "$bin/InferraxApp" "$contents/MacOS/Inferrax UI"
 sign() {
     if [[ "$identity" == "-" ]]; then

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import InferraxApp
@@ -13,7 +14,13 @@ import Testing
   }
   config.port = 18085
   config.context = 2048
-  #expect(throws: Problem.self) { try config.validate(nil) }
+  try config.validate(nil)
+  #expect(config.replyBudget == 2047)
+  #expect(config.maxTokens == 16_384)
+  for limit in [0, -1, 65537] {
+    config.maxTokens = limit
+    #expect(throws: Problem.self) { try config.validate(nil) }
+  }
   config.maxTokens = 512
   try config.validate(nil)
   config.context = 0
@@ -39,7 +46,7 @@ import Testing
   #expect(turns[0]["content"] == config.instructions)
   #expect(turns[2].count == 2)
   #expect(body["enable_thinking"] as? Bool == true)
-  #expect(body["max_tokens"] as? Int == 2048)
+  #expect(body["max_tokens"] as? Int == 16_384)
 }
 
 @Test func streamHandlesThinkingAndUsage() throws {
@@ -123,6 +130,7 @@ import Testing
   defer { space.quit() }
   try await owner.start(config, model: model, binary: binary)
   #expect(owner.phase == .running)
+  #expect(!owner.supportsImages)
   let other = Engine()
   try await other.start(config, model: model, binary: binary)
   #expect(other.phase == .external)
@@ -316,9 +324,8 @@ import Testing
     "config.json", "tokenizer.json", "model.safetensors.index.json", "model-01.safetensors",
     "model-02.safetensors",
   ]
-  let model = CatalogModel(
-    size: "", revision: "snapshot", downloadSize: "",
-    repository: .init(owner: "owner", name: "checkpoint", files: files))
+  let model = CatalogModel.remote(
+    owner: "owner", name: "checkpoint", revision: "snapshot", files: files)
   #expect(model.url.absoluteString == "https://huggingface.co/owner/checkpoint")
   #expect(model.id == "owner--checkpoint")
   let entries = files.union(["other.py", "unused.safetensors"]).map {
@@ -509,4 +516,218 @@ import Testing
   title.mouseDown(with: click)
   #expect(window.zoomCount == 1)
   #expect(!window.styleMask.contains(.fullScreen))
+}
+
+@Test func percentagePrecision() {
+  for (fraction, expected) in [(0.0, "0.0"), (0.23134, "23.1"), (0.99999, "100.0")] {
+    let digits = expected.replacingOccurrences(
+      of: ".", with: Locale.current.decimalSeparator ?? ".")
+    #expect(fraction.percentage.contains(digits))
+  }
+}
+
+@Test @MainActor func modifiedReturnReplacesSelectionAndAdvancesCaret() {
+  var draft = "🌕 hello"
+  var selection: TextSelection? = TextSelection(range: draft.range(of: " ")!)
+  ChatView.insertLineBreak(in: &draft, selection: &selection)
+  #expect(draft == "🌕\nhello")
+  ChatView.insertLineBreak(in: &draft, selection: &selection)
+  #expect(draft == "🌕\n\nhello")
+  selection = nil
+  ChatView.insertLineBreak(in: &draft, selection: &selection)
+  #expect(draft == "🌕\n\nhello\n")
+}
+
+@Test @MainActor func settingsPersistDuringRequestsAndRejectInvalidChanges() throws {
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let file = FileManager.default.temporaryDirectory.appending(path: suite)
+  let workspace = Workspace(historyURL: file, defaults: defaults)
+  workspace.task = Task {}
+  var config = workspace.config
+  config.context = 4096
+  config.appearance = .dark
+  config.instructions = "Be concise."
+  config.decoding = DecodingOptions(sampling: true, seed: 0)
+  workspace.apply(config)
+  #expect(Workspace(historyURL: file, defaults: defaults).config == config)
+  var invalid = config
+  invalid.port = -1
+  workspace.apply(invalid)
+  #expect(workspace.config == config)
+  #expect(Workspace(historyURL: file, defaults: defaults).config == config)
+  workspace.task = nil
+}
+
+@Test @MainActor func deleteAllChatsPersistsAndClearsActiveConversation() throws {
+  let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let workspace = Workspace(historyURL: file)
+  let chat = Conversation(messages: [Message(role: "user", content: "hello")])
+  workspace.open(chat)
+  workspace.history = [chat, Conversation()]
+  workspace.task = Task {}
+  workspace.removeAllChats()
+  #expect(workspace.history.count == 2)
+  workspace.task = nil
+  workspace.removeAllChats()
+  #expect(workspace.history.isEmpty)
+  #expect(workspace.conversation.messages.isEmpty)
+  #expect(workspace.conversation.id != chat.id)
+  #expect(try JSONDecoder().decode([Conversation].self, from: Data(contentsOf: file)).isEmpty)
+}
+
+@Test func modelImageCapabilities() throws {
+  let data = Data(
+    """
+    {"data":[{"id":"text","vision":false,"input_modalities":["text"]},
+    {"id":"vision","input_modalities":["text","image"]},
+    {"id":"other","capabilities":{"vision":true}},{"id":"legacy"}]}
+    """.utf8)
+  let models = try JSONDecoder().decode(ServerModels.self, from: data)
+  #expect(models.supportsImages("vision"))
+  #expect(models.supportsImages("other"))
+  #expect(!models.supportsImages("legacy"))
+  #expect(!models.supportsImages("text"))
+  #expect(!models.supportsImages("missing"))
+}
+
+@Test func imagesRoundTripAndRequireVision() throws {
+  let icon = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().appending(
+      path: "Assets/InferraxUI.png")
+  let image = try ChatImage(url: icon)
+  let chat = Conversation(messages: [
+    Message(role: "user", content: "", images: [image]),
+    Message(role: "assistant", content: "Image received."),
+    Message(role: "user", content: "Compare", images: [image]),
+  ])
+  let restored = try JSONDecoder().decode(Conversation.self, from: JSONEncoder().encode(chat))
+  #expect(restored.title == "Image")
+  #expect(throws: Problem.self) {
+    _ = try Chat.request(restored.messages, model: "text", config: Configuration())
+  }
+  let request = try Chat.request(
+    restored.messages, model: "vision", config: Configuration(), supportsImages: true)
+  let payload = try #require(request.httpBody)
+  let body = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+  let messages = try #require(body["messages"] as? [[String: Any]])
+  let parts = try #require(messages.first?["content"] as? [[String: Any]])
+  #expect(parts.count == 1)
+  let url = try #require(parts.first?["image_url"] as? [String: String])
+  #expect(url["url"] == "data:image/jpeg;base64," + image.jpeg.base64EncodedString())
+  let last = try #require(messages.last?["content"] as? [[String: Any]])
+  #expect(last.last?["text"] as? String == "Compare")
+}
+
+@Test @MainActor func speechReadsProseAndSkipsCodeBlocks() {
+  let source = "**Hello**, [world](https://example.org).\n```swift\nprint(42)\n```\nGoodbye."
+  #expect(ReplySpeech.spokenText(source) == "Hello, world.\nGoodbye.")
+}
+
+@Test func builtInQwen4RequiresEveryIndexedShard() throws {
+  let model = CatalogModel.qwen4
+  #expect(CatalogModel.all.contains { $0.id == model.id })
+  #expect(
+    model.url.absoluteString == "https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-MLX-4bit")
+  let shards = (1...7).map { "model-0000\($0)-of-00007.safetensors" }
+  let files =
+    [
+      "config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja",
+      "generation_config.json", "model.safetensors.index.json",
+    ] + shards
+  let entries = files.map {
+    Snapshot.File(rfilename: $0, size: 5_400_000_000, lfs: .init(sha256: "fixture"))
+  }
+  #expect(
+    try Snapshot(sha: model.revision, siblings: entries).files(for: model).count == files.count)
+  #expect(throws: Problem.self) {
+    _ = try Snapshot(sha: model.revision, siblings: Array(entries.dropLast())).files(for: model)
+  }
+  let remote = CatalogModel.remote(
+    owner: model.organization, name: model.repositoryName, revision: model.revision,
+    files: Set(files))
+  #expect(remote.id == model.id)
+}
+
+@Test func gemmaRequiresVerifiedWeightsAndImageEncoder() throws {
+  let model = CatalogModel.gemma
+  #expect(CatalogModel.all.contains { $0.id == model.id })
+  let files = CatalogModel.gemmaSizes.map {
+    Snapshot.File(rfilename: $0.key, size: $0.value, lfs: .init(sha256: "fixture"))
+  }
+  #expect(try Snapshot(sha: model.revision, siblings: files).files(for: model).count == 2)
+  for file in files {
+    #expect(throws: Problem.self) {
+      _ = try Snapshot(sha: model.revision, siblings: [file]).files(for: model)
+    }
+    let unverified = files.map {
+      $0.rfilename == file.rfilename
+        ? Snapshot.File(rfilename: $0.rfilename, size: $0.size, lfs: nil) : $0
+    }
+    #expect(throws: Problem.self) {
+      _ = try Snapshot(sha: model.revision, siblings: unverified).files(for: model)
+    }
+  }
+  let info = Data(
+    #"{"data":[{"id":"gemma","architecture":{"input_modalities":["text","image"]}}]}"#.utf8)
+  #expect(try JSONDecoder().decode(ServerModels.self, from: info).supportsImages("gemma"))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["INFERRAX_GEMMA_TEST_MODEL"] != nil))
+@MainActor func gemmaImageChat() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let folder = URL(fileURLWithPath: try #require(env["INFERRAX_GEMMA_TEST_MODEL"]))
+  let binary = URL(fileURLWithPath: try #require(env["INFERRAX_GEMMA_TEST_BINARY"]))
+  let model = try LocalModel(folder: folder)
+  let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let space = Workspace(historyURL: file)
+  defer { space.quit() }
+  space.selected = model
+  space.config = Configuration(
+    port: Int(env["INFERRAX_GEMMA_TEST_PORT"] ?? "") ?? 49180, context: 4096, maxTokens: 64)
+  #expect(space.canAttach)
+  try await space.engine.start(space.config, model: model, binary: binary)
+  #expect(space.engine.supportsImages)
+  let icon = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().appending(
+      path: "Assets/InferraxUI.png")
+  space.attachments = [try ChatImage(url: icon)]
+  space.draft = "What is the main color of the logo in this image? Answer with one color."
+  space.send()
+  await space.task?.value
+  #expect(space.error == nil)
+  let answer = try #require(space.conversation.messages.last)
+  #expect(answer.role == "assistant")
+  #expect(answer.hasAnswer)
+  #expect((answer.promptTokens ?? 0) > 200)
+  #expect(answer.content.localizedCaseInsensitiveContains("blue"))
+  #expect(space.history.first?.messages.first?.images?.count == 1)
+}
+
+@Test @MainActor func migratePreviousBundlePreferencesOnce() throws {
+  let old = UUID().uuidString
+  let new = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: new))
+  defer {
+    defaults.removePersistentDomain(forName: old)
+    defaults.removePersistentDomain(forName: new)
+  }
+  let config = try JSONEncoder().encode(Configuration(maxTokens: 2048, instructions: "Example"))
+  defaults.setPersistentDomain(
+    [
+      "configuration": config, "imports": ["/models/test"], "model": "previous", "unrelated": true,
+    ], forName: old)
+  defaults.set("current", forKey: "model")
+  Application.migratePreferences(into: defaults, from: old)
+  #expect(defaults.data(forKey: "configuration") == config)
+  #expect(defaults.stringArray(forKey: "imports") == ["/models/test"])
+  #expect(defaults.string(forKey: "model") == "current")
+  #expect(defaults.object(forKey: "unrelated") == nil)
+  #expect(defaults.persistentDomain(forName: old)?["model"] as? String == "previous")
+  defaults.removeObject(forKey: "imports")
+  Application.migratePreferences(into: defaults, from: old)
+  #expect(defaults.object(forKey: "imports") == nil)
 }

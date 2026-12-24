@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension Double {
+  var percentage: String { formatted(.percent.precision(.fractionLength(1))) }
+}
+
 /// Limit window gestures to the space between the toolbar buttons.
 struct TitleBarDragArea: NSViewRepresentable {
   final class DragView: NSView {
@@ -81,7 +85,7 @@ struct Shell: View {
         switch space.panel {
         case .chat: ChatView(space: space)
         case .models: ModelsView(space: space)
-        case .general, .settings, .api: SettingsView(space: space, api: space.panel == .api)
+        case .general, .settings, .api: SettingsView(space: space)
         }
       }
       .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -116,7 +120,7 @@ struct Shell: View {
         Button {
           space.panel = .chat
         } label: {
-          Label("Chat", systemImage: "chevron.left")
+          Label("Back to chat", systemImage: "chevron.left")
         }
         .buttonStyle(.plain).fontWeight(.medium)
       } else {
@@ -188,7 +192,7 @@ struct Shell: View {
         Button {
           space.panel = name == CatalogModel.draft.id ? .settings : .models
         } label: {
-          Label("\(name)  \(space.progress.formatted(.percent))", systemImage: "arrow.down.circle")
+          Label("\(name)  \(space.progress.percentage)", systemImage: "arrow.down.circle")
             .lineLimit(1).truncationMode(.middle)
         }.buttonStyle(.plain)
       } else if let memory = space.engine.memory, memory.phys_footprint_bytes > 0 {
@@ -223,9 +227,18 @@ struct HistoryView: View {
   @Bindable var space: Workspace
   @State private var search = ""
   @State private var deleting: Conversation?
+  @State private var confirmingDeleteAll = false
+  @State private var timestamps: [UUID: String] = [:]
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("Chat history").font(.headline)
+      HStack {
+        Text("Chat history").font(.headline)
+        Spacer()
+        if !space.history.isEmpty {
+          Button("Delete All…", role: .destructive) { confirmingDeleteAll = true }
+            .disabled(space.busy)
+        }
+      }
       TextField("Search chats", text: $search).textFieldStyle(.roundedBorder)
       let chats = space.history.filter { chat in
         search.isEmpty
@@ -244,7 +257,7 @@ struct HistoryView: View {
                 } label: {
                   VStack(alignment: .leading, spacing: 3) {
                     Text(chat.title).lineLimit(1)
-                    Text(chat.updated, style: .relative).font(.caption).foregroundStyle(
+                    Text(timestamps[chat.id] ?? "Now").font(.caption).foregroundStyle(
                       Color.detail)
                   }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -255,6 +268,23 @@ struct HistoryView: View {
         }.frame(height: 240)
       }
     }.padding(16).frame(width: 300)
+      .onAppear {
+        let now = Date()
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        timestamps = space.history.reduce(into: [:]) { labels, chat in
+          labels[chat.id] = formatter.localizedString(for: chat.updated, relativeTo: now)
+        }
+      }
+      .confirmationDialog(
+        "Delete all chats?", isPresented: $confirmingDeleteAll, titleVisibility: .visible
+      ) {
+        Button("Delete All", role: .destructive) { space.removeAllChats() }
+      } message: {
+        Text(
+          "All saved conversations, including those outside the search results, will be permanently deleted."
+        )
+      }
       .confirmationDialog(
         "Delete this chat?",
         isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

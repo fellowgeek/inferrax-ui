@@ -28,12 +28,14 @@ struct DecodingOptions: Equatable, Codable {
 struct Configuration: Equatable, Codable {
   var port = 18085
   var context = 65536
-  var maxTokens = 2048
+  var maxTokens = 16_384
   var instructions = ""
   var thinking = false
   var useDFlash: Bool?
   var decoding: DecodingOptions?
   var appearance: AppAppearance?
+
+  var replyBudget: Int { min(maxTokens, context - 1) }
 
   func usesDraft(_ model: LocalModel) -> Bool {
     model.supportsDFlash && useDFlash == true
@@ -41,6 +43,15 @@ struct Configuration: Equatable, Codable {
   var address: String { "http://127.0.0.1:\(port)" }
 
   func arguments(_ model: LocalModel) -> [String] {
+    if model.usesGemma {
+      return [
+        "--model", model.folder.appending(path: CatalogModel.gemmaWeights).path,
+        "--mmproj", model.folder.appending(path: CatalogModel.gemmaProjector).path,
+        "--alias", model.name, "--host", "127.0.0.1", "--port", String(port),
+        "--ctx-size", String(context), "--parallel", "1", "--offline", "--no-webui",
+        "--no-agent", "--no-context-shift",
+      ]
+    }
     var args = [
       "serve", model.id, "--host", "127.0.0.1", "--port", String(port),
       "--max-model-len", String(context), "--cc", "1", "--thinking", "off", "--plain",
@@ -58,8 +69,8 @@ struct Configuration: Equatable, Codable {
     guard context >= 1024, context <= maximum else {
       throw Problem("Choose a context between 1,024 and \(maximum.formatted()) tokens.")
     }
-    guard maxTokens > 0, maxTokens <= 65536, maxTokens < context else {
-      throw Problem("Choose a reply limit below the context length and at most 65,536 tokens.")
+    guard maxTokens > 0, maxTokens <= 65536 else {
+      throw Problem("Choose a reply limit between 1 and 65,536 tokens.")
     }
   }
 }
@@ -80,6 +91,30 @@ struct Health: Decodable {
   let memory: Memory?
   let speculative: Speculation?
   let supports_sampling: Bool?
+}
+
+struct ServerModels: Decodable {
+  struct Model: Decodable {
+    struct Capabilities: Decodable {
+      let vision: Bool?
+      let image: Bool?
+    }
+    struct Architecture: Decodable { let input_modalities: [String]? }
+    let architecture: Architecture?
+    let id: String
+    let vision: Bool?
+    let input_modalities: [String]?
+    let capabilities: Capabilities?
+  }
+  let data: [Model]
+
+  func supportsImages(_ name: String) -> Bool {
+    guard let model = data.first(where: { $0.id == name }) else { return false }
+    if let inputs = model.input_modalities ?? model.architecture?.input_modalities {
+      return inputs.contains("image")
+    }
+    return model.vision ?? model.capabilities?.vision ?? model.capabilities?.image ?? false
+  }
 }
 
 // Local chat requests must stay on the configured loopback address.
@@ -109,6 +144,7 @@ final class Engine {
   private var activeModel: LocalModel?
   var failure: String?
   private(set) var supportsSampling = false
+  private(set) var supportsImages = false
   private(set) var memory: Health.Memory?
   private(set) var speculative: Health.Speculation?
   var ready: Bool { phase == .running || phase == .external }
@@ -123,7 +159,21 @@ final class Engine {
     let request = URLRequest(url: URL(string: "\(config.address)/health")!, timeoutInterval: 2)
     do {
       let (data, response) = try await Self.session.data(for: request)
-      guard (response as? HTTPURLResponse)?.statusCode == 200,
+      let status = (response as? HTTPURLResponse)?.statusCode
+      if model.usesGemma {
+        // Only the bundled server is launched with the matching image projector.
+        guard process?.isRunning == true else {
+          throw Problem("Port \(config.port) is in use. Choose another port in Local API.")
+        }
+        if status == 503 && phase == .starting { return false }
+        struct Status: Decodable { let status: String }
+        guard status == 200, try JSONDecoder().decode(Status.self, from: data).status == "ok"
+        else { throw Problem("The Gemma server is unavailable.") }
+        try Task.checkCancellation()
+        supportsSampling = true
+        return true
+      }
+      guard status == 200,
         let health = try? JSONDecoder().decode(Health.self, from: data),
         health.engine == "inferrax", health.status == "ok",
         health.model == model.name, health.max_model_len == config.context
@@ -147,12 +197,27 @@ final class Engine {
     }
   }
 
+  private func checkImages(_ config: Configuration, model: LocalModel) async -> Bool {
+    let request = URLRequest(url: URL(string: "\(config.address)/v1/models")!, timeoutInterval: 2)
+    guard let (data, response) = try? await Self.session.data(for: request),
+      (response as? HTTPURLResponse)?.statusCode == 200,
+      let list = try? JSONDecoder().decode(ServerModels.self, from: data)
+    else { return false }
+    return list.supportsImages(model.name)
+  }
+
+  func matches(_ config: Configuration, model: LocalModel) -> Bool {
+    ready && activeModel == model && active?.port == config.port
+      && active?.context == config.context
+      && active?.usesDraft(model) == config.usesDraft(model)
+  }
+
   func start(_ config: Configuration, model: LocalModel, binary: URL? = nil) async throws {
     try config.validate(model)
-    if ready, activeModel == model, active?.port == config.port, active?.context == config.context,
-      active?.usesDraft(model) == config.usesDraft(model),
-      try await probe(config, model: model)
-    {
+    if matches(config, model: model), try await probe(config, model: model) {
+      if supportsImages && !model.usesGemma {
+        supportsImages = await checkImages(config, model: model)
+      }
       return
     }
     try Task.checkCancellation()
@@ -175,13 +240,19 @@ final class Engine {
         phase = .external
       } else {
         try Task.checkCancellation()
-        guard let executable = binary ?? Bundle.main.url(forAuxiliaryExecutable: "inferrax-server")
+        let helper = model.usesGemma ? "llama-server" : "inferrax-server"
+        guard let executable = binary ?? Bundle.main.url(forAuxiliaryExecutable: helper)
         else {
           throw Problem("The bundled engine is missing. Rebuild or reinstall Inferrax UI.")
         }
         let child = Process()
         child.executableURL = executable
         child.arguments = config.arguments(model)
+        if model.usesGemma {
+          child.environment = ProcessInfo.processInfo.environment.filter {
+            !$0.key.hasPrefix("LLAMA_ARG_")
+          }
+        }
         child.currentDirectoryURL = model.folder
         child.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
@@ -222,6 +293,11 @@ final class Engine {
             "Loading took over two minutes. Check available memory or choose a smaller model.")
         }
       }
+      supportsImages = await checkImages(config, model: model)
+      try Task.checkCancellation()
+      if model.usesGemma && !supportsImages {
+        throw Problem("Gemma’s image encoder did not load. Check the model files.")
+      }
       monitor = Task { [weak self] in
         var missed = 0
         while !Task.isCancelled {
@@ -258,6 +334,7 @@ final class Engine {
     activeModel = nil
     memory = nil
     supportsSampling = false
+    supportsImages = false
     speculative = nil
     phase = .idle
   }

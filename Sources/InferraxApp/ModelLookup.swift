@@ -52,9 +52,7 @@ enum ModelLookup {
     } else {
       names.insert("model.safetensors")
     }
-    var item = CatalogModel(
-      size: "", revision: snapshot.sha, downloadSize: "",
-      repository: .init(owner: owner, name: name, files: names))
+    var item = CatalogModel.remote(owner: owner, name: name, revision: snapshot.sha, files: names)
     let files = try snapshot.files(for: item)
     let bytes = files.reduce(Int64(0)) { $0 + $1.size }
     item.downloadSize = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

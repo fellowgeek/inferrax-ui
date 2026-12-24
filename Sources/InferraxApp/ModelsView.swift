@@ -56,9 +56,9 @@ struct ModelsView: View {
         Text("Switching models disconnects the current server.").foregroundStyle(Color.detail)
       }
       Divider().padding(.vertical, 4)
-      Text("Starter models").font(.headline)
+      Text("Built-in models").font(.headline)
       Text(
-        "Choose a 4-bit MLX model, then select Open chat when it finishes. Click a model name to review its license."
+        "Choose a model, then select Open chat when it finishes. Click a model name to review its license."
       )
       .foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
       ForEach(CatalogModel.all) { item in modelRow(item) }
@@ -74,7 +74,7 @@ struct ModelsView: View {
       )
       guide(
         "Supported formats",
-        "Look for 4-bit MLX versions of Qwen3.5, Qwen3-Next, Qwen4 MoE or Mistral Large 5. GGUF and Ollama files are unsupported."
+        "Look for 4-bit MLX versions of Qwen3.5, Qwen3-Next, Qwen4 MoE or Mistral Large 5. GGUF support is limited to the built-in Gemma 3 model."
       )
     }
     .sheet(isPresented: $showImport) { ImportModelView(space: space) }
@@ -96,22 +96,16 @@ struct ModelsView: View {
             Image(systemName: "arrow.up.right").font(.caption)
           }
         }
-        let hint =
-          switch item.size {
-          case "0.8B": "Smallest download"
-          case "2B": "Good starting point"
-          case "4B": "More capable, uses more memory"
-          default: item.organization
-          }
-        Text("\(hint)  ·  \(item.downloadSize)").foregroundStyle(Color.detail).lineLimit(2)
+        Text("\(item.hint)  ·  \(item.downloadSize)").foregroundStyle(Color.detail).lineLimit(2)
       }
       Spacer()
       if let installed = space.models.first(where: { $0.name == item.id }) {
         Button("Open chat") { space.choose(installed) }.disabled(space.busy)
       } else if space.downloading == item.id {
-        Text(space.progress >= 1 ? "Verifying…" : space.progress.formatted(.percent))
+        Text(space.progress >= 1 ? "Verifying…" : space.progress.percentage)
           .monospacedDigit()
-        ProgressView(value: space.progress).frame(width: 96)
+        ProgressView(value: space.progress).accessibilityValue(space.progress.percentage).frame(
+          width: 96)
         IconButton(title: "Cancel download", symbol: "xmark.circle") {
           space.download?.cancel()
         }

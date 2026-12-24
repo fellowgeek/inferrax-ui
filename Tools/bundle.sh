@@ -34,3 +34,38 @@ sign() {
     fi
 }
 sign "$contents/MacOS/inferrax-server"
+
+# Gemma's image encoder runs in a separate, local llama.cpp server.
+mkdir -p .build
+version=b13681
+archive=".build/llama-$version-bin-macos-arm64.tar.gz"
+checksum=7394369cf68fb72757fe7308c6a0546b1f764e6f152010f68e0888e8ee02f1fd
+if [[ ! -f "$archive" ]]; then
+    download="$(mktemp .build/llama.XXXXXX)"
+    trap 'rm -f "$download"' EXIT
+    curl --fail --location --silent --show-error --retry 3 \
+        "https://github.com/ggml-org/llama.cpp/releases/download/$version/${archive##*/}" -o "$download"
+    echo "$checksum  $download" | shasum -a 256 -c -
+    mv "$download" "$archive"
+fi
+echo "$checksum  $archive" | shasum -a 256 -c -
+tar -xzf "$archive" -C "$work"
+llama="$work/llama-$version"
+mkdir -p "$contents/Frameworks"
+for lib in "$llama"/*.1.dylib "$llama"/libllama-server-impl.dylib; do
+    target="$contents/Frameworks/${lib##*/}"
+    cp -L "$lib" "$target"
+    sign "$target"
+done
+server="$contents/MacOS/llama-server"
+cp "$llama/llama-server" "$server"
+install_name_tool -rpath @loader_path @executable_path/../Frameworks "$server"
+# An ad hoc build has no Team ID for library validation. Distribution builds
+# sign the helper and all of its libraries with the same Developer ID.
+if [[ "$identity" == "-" ]]; then
+    codesign --force --sign - "$server"
+else
+    sign "$server"
+fi
+printf '\nllama.cpp %s\n' "$version" >> "$resources/ThirdPartyNotices.txt"
+cat "$llama/LICENSE" >> "$resources/ThirdPartyNotices.txt"

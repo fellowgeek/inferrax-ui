@@ -8,10 +8,28 @@ final class Application: NSObject, NSApplicationDelegate {
 
   static func main() {
     let app = NSApplication.shared
+    if Bundle.main.bundleIdentifier == "com.inferrax-ui.mac" {
+      migratePreferences(into: .standard)
+    }
     let delegate = Application()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
     withExtendedLifetime(delegate) { app.run() }
+  }
+
+  // 0.3.3 used a different preferences domain. Preserve any choices already
+  // made under the new ID, and leave the old domain intact for rollback.
+  static func migratePreferences(
+    into defaults: UserDefaults, from domain: String = "com.inferrax.mac"
+  ) {
+    let marker = "migratedPreferencesFrom033"
+    guard !defaults.bool(forKey: marker) else { return }
+    if let previous = defaults.persistentDomain(forName: domain) {
+      for key in ["configuration", "model", "imports"] where defaults.object(forKey: key) == nil {
+        if let value = previous[key] { defaults.set(value, forKey: key) }
+      }
+    }
+    defaults.set(true, forKey: marker)
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

@@ -57,7 +57,7 @@ Use the system font. Reserve tight tracking for the greeting and wordmark. Use b
 
 ## Layout
 
-The window opens at 840 × 650 pt and shrinks to 590 × 510 pt. Keep the 49 pt header and 43 pt status bar in place as content scrolls. Reserve 91 pt on the leading edge for the window controls. Keep 28 pt side margins as the window resizes. At 996 pt and wider, place the model guide, system instructions or API examples beside the primary controls. Stack them below the controls in narrower windows.
+The window opens at 840 × 650 pt and shrinks to 590 × 510 pt. Keep the 49 pt header and 43 pt status bar in place as content scrolls. Reserve 91 pt on the leading edge for the window controls. Keep 28 pt side margins as the window resizes. When the content area has at least 996 pt of width, place the model guide, system instructions or API examples beside the primary controls. Stack them below the controls in narrower windows.
 
 ## Elevation & Depth
 
@@ -71,7 +71,7 @@ Use rounded rectangles for input and user messages and circles for Thinking and 
 
 - **Identity** — Reuse `Monogram` from `Identity.swift` as a template in the menu bar and in color beside the title.
 - **Empty chat** — Show Browse models and Add folder until a model is available. Then center the greeting in the transcript area and keep the composer anchored above the status bar.
-- **Composer** — Place the model and context on the left, Thinking and Send on the right. Disable Send for a blank draft and replace it with Stop during generation.
+- **Composer** — Place the model and context on the left, Thinking and Send on the right. Show image attachments for compatible models. Disable Send when both text and attachments are empty and replace it with Stop during generation.
 - **Snippets** — Keep indentation, horizontal scrolling, a language label and a copy action on each code block. Use syntax colors suited to the current appearance.
-- **Navigation** — Keep history in a popover. Swap in the library or settings under the same header. Use a segmented picker for General, Chat and Local API. General includes the appearance override and login preference. Keep sampling controls together and hide them in greedy mode.
+- **Navigation** — Keep history in a popover. Swap in the library or settings under the same header. Use a 176 pt Settings sidebar for General, Chat and Local API. Below 760 pt, move section navigation into the page heading as a menu. Keep Back to chat in the header. General includes the appearance override and login preference. Keep sampling controls together and hide them in greedy mode.
 - **Status** — Pair the API indicator with its state in words. Show download progress in place of the local privacy label.

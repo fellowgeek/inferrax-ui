@@ -4,83 +4,68 @@ import SwiftUI
 struct SettingsView: View {
   @Bindable var space: Workspace
   @Environment(\.colorScheme) var scheme
-  let api: Bool
-  @State private var value: Configuration
+  private struct Destination: Identifiable {
+    let id: Panel
+    let name: String
+    let symbol: String
+  }
+
+  private static let destinations = [
+    Destination(id: .general, name: "General", symbol: "gearshape"),
+    Destination(id: .settings, name: "Chat", symbol: "bubble.left.and.bubble.right"),
+    Destination(id: .api, name: "Local API", symbol: "network"),
+  ]
+  @State private var hovered: Panel?
+  private var accent: Color { scheme == .dark ? .nightBlue : .ocean }
+
+  private var settings: Binding<Configuration> {
+    Binding(get: { space.config }, set: { space.apply($0) })
+  }
   @State private var port: String
   @State private var context: String
   @State private var tokens: String
   @State private var protocolIndex = 0
   @State private var loginStatus = SMAppService.mainApp.status
-  @State private var pendingLogin: Bool?
   private var loginRegistered: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
-  @State private var decoding: DecodingOptions
+  private var decoding: Binding<DecodingOptions> {
+    Binding(
+      get: { space.config.decoding ?? DecodingOptions() },
+      set: {
+        settings.decoding.wrappedValue = $0 == DecodingOptions() ? nil : $0
+      })
+  }
   @State private var seed: String
   private var seedText: String { seed.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var invalidSeed: Bool { decoding.sampling && !seedText.isEmpty && Int64(seedText) == nil }
+  private var invalidSeed: Bool {
+    decoding.wrappedValue.sampling && !seedText.isEmpty && Int64(seedText) == nil
+  }
 
-  init(space: Workspace, api: Bool) {
+  init(space: Workspace) {
     self.space = space
-    self.api = api
     let current = space.config
-    _value = State(initialValue: current)
-    _decoding = State(initialValue: current.decoding ?? DecodingOptions())
     _seed = State(initialValue: current.decoding?.seed.map { String($0) } ?? "")
     _port = State(initialValue: String(current.port))
     _context = State(initialValue: String(current.context))
     _tokens = State(initialValue: String(current.maxTokens))
   }
 
-  var proposed: Configuration {
-    var next = value
-    var options = decoding
-    options.seed = Int64(seedText)
-    next.decoding = options == DecodingOptions() ? nil : options
-    next.port = Int(port) ?? 0
-    next.context = Int(context) ?? 0
-    next.maxTokens = Int(tokens) ?? 0
-    return next
+  private var contextRange: ClosedRange<Int> {
+    1024...max(1024, min(space.selected?.limit ?? 131072, 131072))
   }
-  var changed: Bool { proposed != space.config || pendingLogin != nil }
 
-  private func saveChanges() -> Bool {
-    guard changed else { return true }
-    guard !invalidSeed, !space.busy else { return false }
+  private func setLogin(_ enabled: Bool) {
+    let service = SMAppService.mainApp
+    defer { loginStatus = service.status }
     do {
-      try proposed.validate(space.selected)
-      if let enabled = pendingLogin {
-        let service = SMAppService.mainApp
-        if enabled && service.status != .enabled && service.status != .requiresApproval {
-          try service.register()
-        } else if !enabled && (service.status == .enabled || service.status == .requiresApproval) {
-          try service.unregister()
-        }
-        loginStatus = service.status
-        guard loginRegistered == enabled else {
-          throw Problem(
-            "Couldn’t update Login Items. Move Inferrax UI to Applications and try again.")
-        }
-        pendingLogin = nil
+      if enabled { try service.register() } else { try service.unregister() }
+      if (service.status == .enabled || service.status == .requiresApproval) != enabled {
+        throw Problem(
+          "Couldn’t update Login Items. Move Inferrax UI to Applications and try again.")
       }
-      space.apply(proposed)
-      if loginStatus == .requiresApproval && space.panel == .general {
-        return false
-      }
-      return space.config == proposed
-    } catch {
-      loginStatus = SMAppService.mainApp.status
-      space.error = error.localizedDescription
-      return false
-    }
+    } catch { space.error = error.localizedDescription }
   }
-  var restart: Bool {
-    space.engine.ready
-      && (proposed.context != space.config.context || proposed.port != space.config.port
-        || proposed.useDFlash != space.config.useDFlash)
-  }
-  var previewAddress: String {
-    (1...65535).contains(proposed.port) ? proposed.address : space.config.address
-  }
-  var endpoint: String { previewAddress + (protocolIndex == 0 ? "/v1" : "") }
+
+  var endpoint: String { space.config.address + (protocolIndex == 0 ? "/v1" : "") }
   var example: String {
     guard let model = space.selected else { return "" }
     let body: [String: Any] = [
@@ -92,65 +77,113 @@ struct SettingsView: View {
     let payload = String(decoding: json, as: UTF8.self).replacingOccurrences(of: "'", with: "'\\''")
     let path = protocolIndex == 0 ? "/v1/chat/completions" : "/v1/messages"
     return
-      "curl \(previewAddress)\(path) \\\n  -H 'Content-Type: application/json' \\\n  -d '\(payload)'"
+      "curl \(space.config.address)\(path) \\\n  -H 'Content-Type: application/json' \\\n  -d '\(payload)'"
   }
 
   var body: some View {
-    VStack(spacing: 12) {
-      Picker("Settings", selection: $space.panel) {
-        Text("General").tag(Panel.general)
-        Text("Chat").tag(Panel.settings)
-        Text("Local API").tag(Panel.api)
-      }.pickerStyle(.segmented).labelsHidden().frame(width: 305)
-      PanelLayout {
-        EmptyView()
-      } primary: {
-        if space.panel == .general {
-          generalControls
-        } else if api {
-          apiControls
-        } else {
-          chatControls
-        }
-      } detail: {
-        if space.panel == .general {
-          loginControls
-        } else if api {
-          connectionDetails
-        } else {
-          DecodingControls(options: $decoding, seed: $seed, invalidSeed: invalidSeed)
+    GeometryReader { geometry in
+      let compact = geometry.size.width < 760
+      HStack(spacing: 0) {
+        if !compact {
+          sidebar
           Divider()
-          instructions
         }
+        PanelLayout {
+          EmptyView()
+        } primary: {
+          if space.panel == .api {
+            apiControls(compact: compact)
+          } else if space.panel == .general {
+            heading("General", compact: compact)
+            generalControls
+          } else {
+            heading("Chat settings", compact: compact)
+            chatControls
+          }
+        } detail: {
+          if space.panel == .general {
+            loginControls
+          } else if space.panel == .api {
+            connectionDetails
+          } else {
+            DecodingControls(options: decoding, seed: $seed, invalidSeed: invalidSeed)
+            Divider()
+            instructions
+          }
+        }.id(space.panel)
       }
-      HStack {
-        if invalidSeed && space.panel != .settings {
-          Button("Fix seed in Chat") { space.panel = .settings }
-        } else if restart {
-          Text(
-            space.engine.phase == .external
-              ? "Connects to the new configuration." : "Restarts the local server."
-          ).foregroundStyle(Color.detail)
-        }
-        Spacer()
-        Button("Cancel") { space.panel = .chat }.keyboardShortcut(.cancelAction)
-        Button(restart ? "Apply & reconnect" : "Done") {
-          if saveChanges() { space.panel = .chat }
-        }.buttonStyle(.borderedProminent).disabled(invalidSeed || (space.busy && changed))
-      }.padding(.horizontal, 28).controlSize(.large)
+    }
+    .onChange(of: seed) {
+      if seedText.isEmpty || Int64(seedText) != nil {
+        decoding.seed.wrappedValue = Int64(seedText)
+      }
+    }
+  }
+
+  private var sidebar: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text("Settings").font(.headline).foregroundStyle(Color.detail)
+        .padding(.leading, 11).padding(.bottom, 10)
+      ForEach(Self.destinations) { destination in
+        let selected = space.panel == destination.id
+        Button {
+          space.panel = destination.id
+        } label: {
+          HStack(spacing: 10) {
+            Image(systemName: destination.symbol)
+              .font(.system(size: 15, weight: .medium)).frame(width: 19)
+              .foregroundStyle(selected ? accent : Color.detail)
+              .accessibilityHidden(true)
+            Text(destination.name).fontWeight(selected ? .semibold : .regular)
+            Spacer()
+          }.padding(.horizontal, 10).frame(height: 34)
+            .contentShape(Rectangle())
+            .background(
+              selected
+                ? accent.opacity(scheme == .dark ? 0.2 : 0.12)
+                : Color.primary.opacity(hovered == destination.id ? 0.06 : 0),
+              in: RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain)
+          .accessibilityAddTraits(selected ? .isSelected : [])
+          .onHover { inside in hovered = inside ? destination.id : nil }
+      }
+      Spacer()
+    }.padding(.top, 22).padding(.horizontal, 12).frame(width: 176)
+      .background(Color(nsColor: .windowBackgroundColor).opacity(0.8))
+  }
+
+  @ViewBuilder private func heading(_ title: String, compact: Bool) -> some View {
+    let text = Text(title).font(.title2.bold())
+    if compact {
+      Menu {
+        Picker("Settings", selection: $space.panel) {
+          ForEach(Self.destinations) { destination in
+            Label(destination.name, systemImage: destination.symbol).tag(destination.id)
+          }
+        }.pickerStyle(.inline)
+      } label: {
+        HStack(spacing: 8) {
+          text
+          Image(systemName: "chevron.up.chevron.down")
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
+        }.contentShape(Rectangle())
+      }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .fixedSize().help("Switch settings section")
+        .accessibilityLabel("Settings section").accessibilityValue(title)
+    } else {
+      text.accessibilityAddTraits(.isHeader)
     }
   }
 
   @ViewBuilder var generalControls: some View {
-    Text("General").font(.title2.bold())
     HStack {
       Text("Appearance").fontWeight(.medium)
       Spacer()
       Picker(
         "Appearance",
         selection: Binding(
-          get: { value.appearance ?? .system },
-          set: { value.appearance = $0 == .system ? nil : $0 }
+          get: { space.config.appearance ?? .system },
+          set: { settings.appearance.wrappedValue = $0 == .system ? nil : $0 }
         )
       ) {
         ForEach(AppAppearance.allCases, id: \.self) { appearance in
@@ -173,8 +206,7 @@ struct SettingsView: View {
         Toggle(
           "Launch at login",
           isOn: Binding(
-            get: { pendingLogin ?? loginRegistered },
-            set: { pendingLogin = $0 == loginRegistered ? nil : $0 }
+            get: { loginRegistered }, set: setLogin
           )
         ).labelsHidden().toggleStyle(.switch)
       }
@@ -194,9 +226,8 @@ struct SettingsView: View {
   }
 
   @ViewBuilder var chatControls: some View {
-    Text("Chat settings").font(.title2.bold())
     VStack(alignment: .leading, spacing: 10) {
-      field("Context window", value: $context, suffix: "tokens")
+      field("Context window", text: $context, value: settings.context, range: contextRange)
       HStack {
         ForEach([4, 8, 16, 32, 64, 128], id: \.self) { k in
           Button("\(k)K") { context = String(k * 1024) }
@@ -213,10 +244,15 @@ struct SettingsView: View {
       ).foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
     }
     Divider()
-    field("Maximum reply", value: $tokens, suffix: "tokens")
-    Text("Thinking and the final answer share this limit.").foregroundStyle(Color.detail)
-    Toggle("Thinking", isOn: $value.thinking).toggleStyle(.switch)
-      .help("Request reasoning from supported models in this chat app.")
+    field("Maximum reply", text: $tokens, value: settings.maxTokens, range: 1...65536)
+    if space.selected?.usesGemma == true {
+      Text("Images, messages and replies share the context window.").foregroundStyle(Color.detail)
+    } else {
+      Text("Thinking and the answer share this limit. Replies fit within the remaining context.")
+        .foregroundStyle(Color.detail)
+      Toggle("Thinking", isOn: settings.thinking).toggleStyle(.switch)
+        .help("Request reasoning from supported models in this chat app.")
+    }
     if space.selected?.supportsDFlash == true {
       Divider()
       VStack(alignment: .leading, spacing: 8) {
@@ -226,18 +262,21 @@ struct SettingsView: View {
           if space.draftInstalled {
             Toggle(
               "Enable DFlash2",
-              isOn: Binding(get: { value.useDFlash == true }, set: { value.useDFlash = $0 })
+              isOn: Binding(
+                get: { space.config.useDFlash == true },
+                set: { settings.useDFlash.wrappedValue = $0 })
             )
             .labelsHidden().toggleStyle(.switch)
           } else if space.downloading == CatalogModel.draft.id {
-            ProgressView(value: space.progress).frame(width: 110)
+            ProgressView(value: space.progress).accessibilityValue(space.progress.percentage).frame(
+              width: 110)
             Button("Cancel download") { space.download?.cancel() }
           } else {
             Button("Download 790 MB") { space.install(.draft) }.disabled(space.download != nil)
           }
         }
         Text(
-          decoding.sampling
+          decoding.wrappedValue.sampling
             ? "DFlash2 is paused for sampled replies. Switch back to Greedy to use it."
             : "Qwen4 verifies tokens suggested by a smaller draft model. Speed varies by prompt."
         )
@@ -250,7 +289,7 @@ struct SettingsView: View {
   @ViewBuilder var instructions: some View {
     Text("System instructions").font(.headline)
     TextField(
-      "How should the model respond?", text: $value.instructions,
+      "How should the model respond?", text: settings.instructions,
       prompt: Text("How should the model respond?").foregroundColor(.detail), axis: .vertical
     )
     .lineLimit(3...6).textFieldStyle(.plain).padding(12)
@@ -258,10 +297,10 @@ struct SettingsView: View {
     Text("These instructions apply to messages sent from this app.").foregroundStyle(Color.detail)
   }
 
-  @ViewBuilder var apiControls: some View {
+  @ViewBuilder private func apiControls(compact: Bool) -> some View {
     HStack {
       VStack(alignment: .leading, spacing: 5) {
-        Text("Local API").font(.title2.bold())
+        heading("Local API", compact: compact)
         Text(space.selected?.name ?? "No model selected").lineLimit(1).truncationMode(.middle)
           .foregroundStyle(Color.detail)
       }
@@ -275,10 +314,11 @@ struct SettingsView: View {
         Button("Cancel startup") { space.task?.cancel() }
       } else {
         Button(
-          space.selected == nil ? "Choose model" : (changed ? "Apply & start" : "Start server")
+          space.selected == nil ? "Choose model" : "Start server"
         ) {
-          if saveChanges() { space.start() }
-        }.buttonStyle(.borderedProminent).disabled(space.busy || invalidSeed)
+          space.start()
+        }.buttonStyle(.borderedProminent).disabled(
+          space.busy || !(1...65535).contains(Int(port) ?? 0))
       }
     }.controlSize(.large)
     Text(
@@ -287,12 +327,12 @@ struct SettingsView: View {
         : "Chat starts the server automatically. It stays available when you close the window and stops when you quit Inferrax UI."
     )
     .foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
-    field("Port", value: $port, suffix: "")
+    field("Port", text: $port, value: settings.port, range: 1...65535, suffix: "")
   }
 
   @ViewBuilder var connectionDetails: some View {
     HStack {
-      Text(port == String(space.config.port) ? "Base URL" : "Base URL after applying changes")
+      Text("Base URL")
         .fontWeight(.medium)
       Spacer()
       Picker("Protocol", selection: $protocolIndex) {
@@ -322,15 +362,29 @@ struct SettingsView: View {
     }
   }
 
-  func field(_ title: String, value: Binding<String>, suffix: String) -> some View {
-    HStack {
-      Text(title).fontWeight(.medium)
-      Spacer()
-      TextField(title, text: value).labelsHidden().monospacedDigit().multilineTextAlignment(
-        .trailing
-      )
-      .frame(width: 94).textFieldStyle(.roundedBorder)
-      if !suffix.isEmpty { Text(suffix).foregroundStyle(Color.detail) }
+  func field(
+    _ title: String, text: Binding<String>, value: Binding<Int>,
+    range: ClosedRange<Int>, suffix: String = "tokens"
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Text(title).fontWeight(.medium)
+        Spacer()
+        TextField(title, text: text).labelsHidden().monospacedDigit().multilineTextAlignment(
+          .trailing
+        )
+        .frame(width: 94).textFieldStyle(.roundedBorder)
+        if !suffix.isEmpty { Text(suffix).foregroundStyle(Color.detail) }
+      }
+      if !range.contains(Int(text.wrappedValue) ?? 0) {
+        Text(
+          "Enter a whole number from \(range.lowerBound) to \(range.upperBound). Still using \(value.wrappedValue)."
+        )
+        .foregroundStyle(.red)
+      }
+    }
+    .onChange(of: text.wrappedValue) {
+      if let number = Int(text.wrappedValue), range.contains(number) { value.wrappedValue = number }
     }
   }
 }

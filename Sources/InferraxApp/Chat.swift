@@ -4,6 +4,7 @@ struct Message: Identifiable, Codable {
   var id = UUID()
   let role: String
   var content: String
+  var images: [ChatImage]?
   var reasoning = ""
   var model: String?
   var tokens: Int?
@@ -26,7 +27,10 @@ struct Conversation: Identifiable, Codable {
   var id = UUID()
   var messages: [Message] = []
   var updated = Date()
-  var title: String { String((messages.first?.content ?? "New chat").prefix(80)) }
+  var title: String {
+    guard let first = messages.first else { return "New chat" }
+    return first.hasAnswer ? String(first.content.prefix(80)) : "Image"
+  }
 }
 
 struct Event: Decodable {
@@ -99,18 +103,36 @@ struct ReplyStream {
 }
 
 enum Chat {
-  static func request(_ history: [Message], model: String, config: Configuration) throws
+  static func request(
+    _ history: [Message], model: String, config: Configuration, supportsImages: Bool = false
+  ) throws
     -> URLRequest
   {
-    var messages = history.filter { $0.hasAnswer }.map {
-      ["role": $0.role, "content": $0.content]
+    var messages: [[String: Any]] = []
+    for message in history {
+      if let images = message.images, !images.isEmpty {
+        guard supportsImages else {
+          throw Problem(
+            "This chat contains images. Connect a model with image support or start a new chat.")
+        }
+        var parts: [[String: Any]] = images.map {
+          [
+            "type": "image_url",
+            "image_url": ["url": "data:image/jpeg;base64,\($0.jpeg.base64EncodedString())"],
+          ]
+        }
+        if message.hasAnswer { parts.append(["type": "text", "text": message.content]) }
+        messages.append(["role": message.role, "content": parts])
+      } else if message.hasAnswer {
+        messages.append(["role": message.role, "content": message.content])
+      }
     }
     if !config.instructions.isEmpty {
       messages.insert(["role": "system", "content": config.instructions], at: 0)
     }
     var body: [String: Any] = [
       "model": model, "messages": messages, "stream": true,
-      "enable_thinking": config.thinking, "max_tokens": config.maxTokens,
+      "enable_thinking": config.thinking, "max_tokens": config.replyBudget,
       "stream_options": ["include_usage": true],
     ]
     if let options = config.decoding, options.sampling {
@@ -125,7 +147,13 @@ enum Chat {
     var request = URLRequest(url: URL(string: "\(config.address)/v1/chat/completions")!)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let payload = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
+    guard payload.count <= 32 * 1024 * 1024 else {
+      throw Problem(
+        "This conversation exceeds the server’s 32 MB request limit. Start a new chat with fewer images."
+      )
+    }
+    request.httpBody = payload
     return request
   }
 

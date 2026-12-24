@@ -5,6 +5,7 @@ enum Panel { case chat, models, general, settings, api }
 @MainActor @Observable
 final class Workspace {
   let engine = Engine()
+  let speech = ReplySpeech()
   var panel = Panel.chat
   var historyOpen = false
   var showAbout = false
@@ -14,8 +15,21 @@ final class Workspace {
   var conversation = Conversation()
   var history: [Conversation]
   var draft = ""
+  var attachments: [ChatImage] = []
+  var canAttach: Bool {
+    guard let selected else { return false }
+    return selected.usesGemma || (engine.matches(config, model: selected) && engine.supportsImages)
+  }
+
+  var canSend: Bool {
+    !busy && (!attachments.isEmpty || draft.contains { !$0.isWhitespace })
+  }
+
   var error: String?
-  var task: Task<Void, Never>?
+  var task: Task<Void, Never>? {
+    didSet { if task == nil { reconnectIfNeeded() } }
+  }
+  private var reconnect: Task<Void, Never>?
   var download: Task<Void, Never>?
   var remoteModel: CatalogModel?
   var downloading: String?
@@ -28,21 +42,26 @@ final class Workspace {
     busy && conversation.messages.last?.role == "assistant" && panel == .chat && sending
   }
   private var sending = false
-  private let defaults = UserDefaults.standard
+  private let defaults: UserDefaults
   private let historyURL: URL
 
-  init(historyURL: URL = URL.applicationSupportDirectory.appending(path: "Inferrax/Chats.json")) {
+  init(
+    historyURL: URL = URL.applicationSupportDirectory.appending(path: "Inferrax/Chats.json"),
+    defaults: UserDefaults = .standard
+  ) {
+    self.defaults = defaults
     self.historyURL = historyURL
-    let found = LocalModel.scan(UserDefaults.standard.stringArray(forKey: "imports") ?? [])
+    let found = LocalModel.scan(defaults.stringArray(forKey: "imports") ?? [])
     models = found
-    selected = found.first { $0.id == UserDefaults.standard.string(forKey: "model") } ?? found.first
+    selected = found.first { $0.id == defaults.string(forKey: "model") } ?? found.first
     config =
-      UserDefaults.standard.data(forKey: "configuration").flatMap {
+      defaults.data(forKey: "configuration").flatMap {
         try? JSONDecoder().decode(Configuration.self, from: $0)
       } ?? Configuration()
 
     history =
       (try? JSONDecoder().decode([Conversation].self, from: Data(contentsOf: historyURL))) ?? []
+    if let limit = selected?.limit { config.context = min(config.context, limit) }
     if !draftInstalled { config.useDFlash = nil }
   }
 
@@ -57,7 +76,6 @@ final class Workspace {
       if let limit = model.limit, config.context > limit {
         var updated = config
         updated.context = limit
-        updated.maxTokens = min(updated.maxTokens, limit / 2)
         apply(updated)
       }
     }
@@ -109,12 +127,12 @@ final class Workspace {
         } else {
           let model = try LocalModel(folder: folder)
           models.append(model)
-          if item.repository != nil { remoteModel = nil }
+          if remoteModel?.id == item.id { remoteModel = nil }
           if selected == nil { choose(model) }
         }
       } catch {
         if Task.isCancelled {
-          if item.repository != nil { remoteModel = nil }
+          if remoteModel?.id == item.id { remoteModel = nil }
         } else {
           self.error = error.localizedDescription
         }
@@ -123,19 +141,29 @@ final class Workspace {
   }
 
   func apply(_ value: Configuration) {
-    guard !busy else { return }
-    error = nil
+    guard value != config else { return }
     do {
       try value.validate(selected)
-      let restart =
-        engine.ready
-        && (value.port != config.port || value.context != config.context
-          || value.useDFlash != config.useDFlash)
-      if restart { engine.stop() }
-      config = value
       defaults.set(try JSONEncoder().encode(value), forKey: "configuration")
-      if restart { start() }
+      config = value
+      error = nil
+      reconnectIfNeeded()
     } catch { self.error = error.localizedDescription }
+  }
+
+  // Coalesce edits to the port and context. Let an active reply finish on its original server.
+  private func reconnectIfNeeded() {
+    reconnect?.cancel()
+    guard !busy, engine.ready, let selected, !engine.matches(config, model: selected) else {
+      return
+    }
+    reconnect = Task {
+      try? await Task.sleep(for: .milliseconds(500))
+      guard !Task.isCancelled, !busy, engine.ready, !engine.matches(config, model: selected) else {
+        return
+      }
+      start()
+    }
   }
 
   func start() {
@@ -153,6 +181,37 @@ final class Workspace {
     }
   }
 
+  func attachImages() {
+    guard canAttach, !busy else { return }
+    let picker = NSOpenPanel()
+    picker.allowedContentTypes = [.image]
+    picker.allowsMultipleSelection = true
+    picker.prompt = "Attach"
+    guard picker.runModal() == .OK else { return }
+    let urls = picker.urls
+    task = Task {
+      defer { task = nil }
+      do {
+        let images = try await Task.detached(priority: .userInitiated) {
+          try urls.map(ChatImage.init(url:))
+        }.value
+        attachments += images
+      } catch { self.error = error.localizedDescription }
+    }
+  }
+
+  private func checkImageSupport(includingDraft: Bool) -> Bool {
+    let hasImages =
+      (includingDraft && !attachments.isEmpty)
+      || conversation.messages.contains { $0.images?.isEmpty == false }
+    guard !hasImages || canAttach else {
+      error =
+        "Connect a model with image support in Local API, remove the attachments or start a new chat."
+      return false
+    }
+    return true
+  }
+
   func send() {
     guard !busy else { return }
     guard let selected else {
@@ -160,9 +219,11 @@ final class Workspace {
       return
     }
     let input = draft.trimmingCharacters(in: .newlines)
-    guard input.contains(where: { !$0.isWhitespace }) else { return }
+    guard canSend, checkImageSupport(includingDraft: true) else { return }
     draft = ""
-    conversation.messages.append(Message(role: "user", content: input))
+    conversation.messages.append(
+      Message(role: "user", content: input, images: attachments.isEmpty ? nil : attachments))
+    attachments.removeAll()
     generate(selected)
   }
 
@@ -176,7 +237,8 @@ final class Workspace {
   }
 
   func retry(withoutThinking: Bool = false) {
-    guard !busy, let selected else { return }
+    guard !busy, let selected, checkImageSupport(includingDraft: false) else { return }
+    speech.stop()
     if conversation.messages.last?.role == "assistant" { conversation.messages.removeLast() }
     guard conversation.messages.last?.role == "user" else { return }
     generate(selected, withoutThinking: withoutThinking)
@@ -184,7 +246,8 @@ final class Workspace {
 
   private func generate(_ model: LocalModel, withoutThinking: Bool = false) {
     var options = config
-    if withoutThinking { options.thinking = false }
+    options.maxTokens = config.replyBudget
+    if withoutThinking || model.usesGemma { options.thinking = false }
     error = nil
     engine.failure = nil
     let previous = conversation.messages
@@ -209,18 +272,19 @@ final class Workspace {
           conversation.updated = Date()
           history.removeAll { $0.id == conversation.id }
           history.insert(conversation, at: 0)
-          save()
+          save(history)
         }
       }
       do {
-        try await engine.start(config, model: model)
+        try await engine.start(options, model: model)
         try Task.checkCancellation()
         if options.decoding?.sampling == true && !engine.supportsSampling {
           throw Problem(
             "This server only supports greedy decoding. Choose another API port to use the bundled engine or switch to Greedy."
           )
         }
-        var request = try Chat.request(previous, model: model.name, config: options)
+        var request = try Chat.request(
+          previous, model: model.name, config: options, supportsImages: engine.supportsImages)
         var initial = placeholder
         // Older local servers can still stream if preflight counting is unavailable.
         if let count = try? await Chat.countPrompt(request, session: Engine.session) {
@@ -232,7 +296,8 @@ final class Workspace {
           if remaining < options.maxTokens {
             options.maxTokens = remaining
             initial.replyLimit = remaining
-            request = try Chat.request(previous, model: model.name, config: options)
+            request = try Chat.request(
+              previous, model: model.name, config: options, supportsImages: engine.supportsImages)
           }
           conversation.messages[previous.count] = initial
         }
@@ -249,28 +314,44 @@ final class Workspace {
 
   func open(_ chat: Conversation = Conversation()) {
     guard !busy else { return }
+    speech.stop()
     conversation = chat
     draft = ""
+    attachments.removeAll()
     panel = .chat
     historyOpen = false
   }
 
   func remove(_ chat: Conversation) {
     guard !busy else { return }
-    history.removeAll { $0.id == chat.id }
+    let remaining = history.filter { $0.id != chat.id }
+    guard save(remaining) else { return }
+    history = remaining
     if chat.id == conversation.id { open() }
-    save()
   }
 
-  private func save() {
+  func removeAllChats() {
+    guard !busy, !history.isEmpty, save([]) else { return }
+    history.removeAll()
+    if !conversation.messages.isEmpty { open() }
+  }
+
+  @discardableResult
+  private func save(_ chats: [Conversation]) -> Bool {
     do {
       try FileManager.default.createDirectory(
         at: historyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(history).write(to: historyURL, options: .atomic)
-    } catch { self.error = "Couldn’t save chats. \(error.localizedDescription)" }
+      try JSONEncoder().encode(chats).write(to: historyURL, options: .atomic)
+      return true
+    } catch {
+      self.error = "Couldn’t save chats. \(error.localizedDescription)"
+      return false
+    }
   }
 
   func quit() {
+    speech.stop()
+    reconnect?.cancel()
     retryDirectly = false
     task?.cancel()
     download?.cancel()

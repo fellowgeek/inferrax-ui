@@ -3,13 +3,16 @@ import SwiftUI
 struct ChatView: View {
   @Bindable var space: Workspace
   @FocusState private var focused: Bool
+  @State private var selection: TextSelection?
   @Environment(\.colorScheme) private var scheme
   private var empty: Bool { space.conversation.messages.isEmpty }
   private var dark: Bool { scheme == .dark }
-  private var canSend: Bool {
-    !space.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !space.busy
+  static func insertLineBreak(in draft: inout String, selection: inout TextSelection?) {
+    var range = draft.endIndex..<draft.endIndex
+    if case .selection(let selected) = selection?.indices { range = selected }
+    draft.replaceSubrange(range, with: "\n")
+    selection = TextSelection(insertionPoint: draft.index(after: range.lowerBound))
   }
-
   var body: some View {
     VStack(spacing: 0) {
       if empty {
@@ -37,16 +40,24 @@ struct ChatView: View {
 
   var composer: some View {
     VStack(alignment: .leading, spacing: 14) {
+      if !space.attachments.isEmpty {
+        ImageStrip(images: space.attachments) { id in
+          space.attachments.removeAll { $0.id == id }
+        }
+      }
       TextField(
-        "Message Inferrax UI", text: $space.draft,
+        "Message Inferrax UI", text: $space.draft, selection: $selection,
         prompt: Text("Message Inferrax UI").foregroundColor(.detail), axis: .vertical
       )
       .lineLimit(2...7)
       .font(.system(size: 16)).textFieldStyle(.plain)
       .focused($focused)
       .onKeyPress(.return, phases: .down) { event in
-        if event.modifiers.contains(.shift) { return .ignored }
-        if canSend { space.send() }
+        if event.modifiers.contains(.shift) || event.modifiers.contains(.control) {
+          Self.insertLineBreak(in: &space.draft, selection: &selection)
+          return .handled
+        }
+        if space.canSend { space.send() }
         return .handled
       }
       .padding(.horizontal, 5).padding(.top, 4)
@@ -75,28 +86,42 @@ struct ChatView: View {
         }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize().disabled(space.busy)
         ContextButton(space: space)
         Spacer(minLength: 0)
-        Button {
-          var value = space.config
-          value.thinking.toggle()
-          space.apply(value)
-        } label: {
-          Image(systemName: "brain").font(.system(size: 17))
-            .foregroundStyle(space.config.thinking ? (dark ? Color.nightBlue : .ocean) : .secondary)
-            .frame(width: 30, height: 30)
-            .background(Color.ocean.opacity(space.config.thinking ? 0.13 : 0), in: Circle())
-        }.buttonStyle(.plain).help(space.config.thinking ? "Turn off thinking" : "Turn on thinking")
+        if space.canAttach {
+          IconButton(title: "Attach images", symbol: "photo.badge.plus") {
+            space.attachImages()
+          }.disabled(space.busy)
+        }
+        if space.selected?.usesGemma != true {
+          Button {
+            var value = space.config
+            value.thinking.toggle()
+            space.apply(value)
+          } label: {
+            Image(systemName: "brain").font(.system(size: 17))
+              .foregroundStyle(
+                space.config.thinking ? (dark ? Color.nightBlue : .ocean) : .secondary
+              )
+              .frame(width: 30, height: 30)
+              .background(Color.ocean.opacity(space.config.thinking ? 0.13 : 0), in: Circle())
+          }.buttonStyle(.plain).help(
+            space.config.thinking ? "Turn off thinking" : "Turn on thinking"
+          )
           .accessibilityLabel("Thinking").accessibilityValue(space.config.thinking ? "On" : "Off")
           .disabled(space.busy)
+        }
         Button {
           if space.generating { space.task?.cancel() } else { space.send() }
         } label: {
           Image(systemName: space.generating ? "stop.fill" : "arrow.up")
             .font(.system(size: space.generating ? 13 : 17, weight: .bold))
             .foregroundStyle(.white).frame(width: 34, height: 34)
-            .background(Color.ocean.opacity(canSend || space.generating ? 1 : 0.56), in: Circle())
-        }.buttonStyle(.plain).disabled(!canSend && !space.generating)
+            .background(
+              Color.ocean.opacity(space.canSend || space.generating ? 1 : 0.56), in: Circle())
+        }.buttonStyle(.plain).disabled(!space.canSend && !space.generating)
           .accessibilityLabel(space.generating ? "Stop response" : "Send message")
-          .help(space.generating ? "Stop response" : "Send with Return, new line with Shift-Return")
+          .help(
+            space.generating
+              ? "Stop response" : "Send with Return, new line with Control-Return or Shift-Return")
       }
     }
     .padding(15)
@@ -118,7 +143,7 @@ struct ChatView: View {
           ForEach(space.conversation.messages) { message in
             let latest = space.conversation.messages.last?.id == message.id
             MessageRow(
-              message: message, loading: space.engine.phase == .starting,
+              space: space, message: message, loading: space.engine.phase == .starting,
               active: latest && space.generating)
             if latest && message.role == "assistant" && message.usedThinking == true
               && !message.hasAnswer && (!message.reasoning.isEmpty || message.limited)
@@ -193,7 +218,7 @@ struct ContextButton: View {
           }.frame(width: 13, height: 13)
           ViewThatFits(in: .horizontal) {
             Text("\(estimated ? "≈" : "")\(used.formatted()) / \(label)").fixedSize()
-            Text(fraction, format: .percent.precision(.fractionLength(0)))
+            Text(fraction.percentage)
           }
         } else {
           Image(systemName: "slider.horizontal.3")
@@ -241,6 +266,7 @@ struct TokenRate: View {
 }
 
 struct MessageRow: View {
+  let space: Workspace
   let message: Message
   let loading: Bool
   let active: Bool
@@ -259,9 +285,12 @@ struct MessageRow: View {
     if message.role == "user" {
       HStack {
         Spacer(minLength: 48)
-        ChatContent(text: message.content, streaming: false, user: true)
-          .padding(.horizontal, 16).padding(.vertical, 11)
-          .background(Color.ocean.opacity(0.11), in: RoundedRectangle(cornerRadius: 17))
+        VStack(alignment: .trailing, spacing: 8) {
+          if let images = message.images, !images.isEmpty { ImageStrip(images: images) }
+          if message.hasAnswer { ChatContent(text: message.content, streaming: false, user: true) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .background(Color.ocean.opacity(0.11), in: RoundedRectangle(cornerRadius: 17))
       }
     } else {
       VStack(alignment: .leading, spacing: 7) {
@@ -279,6 +308,15 @@ struct MessageRow: View {
             }.font(.caption).foregroundStyle(Color.detail).fixedSize()
           }
           Spacer()
+          if !active && message.hasAnswer {
+            let playing = space.speech.messageID == message.id
+            IconButton(
+              title: playing ? "Stop reading" : "Read aloud",
+              symbol: playing ? "stop.circle" : "speaker.wave.2", selected: playing
+            ) { [space] in
+              space.speech.toggle(message) { [weak space] error in space?.error = error }
+            }
+          }
           if !message.content.isEmpty { CopyButton(text: message.content) }
         }
         let thinking = active && !message.hasAnswer && message.usedThinking == true
