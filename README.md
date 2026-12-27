@@ -12,6 +12,14 @@ Inferrax UI is a free, open-source SwiftUI app by **Erfan Reed** for Apple silic
 
 Apple silicon · macOS 15 or later
 
+<p align="center">
+  <a href="https://youtu.be/MRnsRNlB7PA">
+    <img src="https://i.ytimg.com/vi/MRnsRNlB7PA/maxresdefault.jpg" width="640" alt="Is Inferrax the Best Way to Run Local LLMs on Mac?">
+    <br>
+    <strong>▶ Watch the Qwen4 setup and speed test on YouTube (2:27)</strong>
+  </a>
+</p>
+
 This README describes [**0.4.0 (build 8)**](docs/releases/0.4.0.md). The download link follows the latest published release, which may have fewer features than the source here.
 
 [Get started](#get-started) · [Choose a model](#choose-a-model) · [Local API](#local-api) · [Build from source](#build-from-source)
