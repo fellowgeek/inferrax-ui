@@ -4,8 +4,30 @@ struct ModelsView: View {
   @Bindable var space: Workspace
 
   @State private var showImport = false
+  @State private var pendingDownload: CatalogModel?
 
   var body: some View {
+    ScrollViewReader { reader in
+      library
+        .sheet(isPresented: $showImport) {
+          ImportModelView(space: space) { reader.scrollTo("inferrax", anchor: .top) }
+        }
+        .alert(
+          "Download \(pendingDownload?.title ?? "model")?",
+          isPresented: Binding(
+            get: { pendingDownload != nil },
+            set: { if !$0 { pendingDownload = nil } }),
+          presenting: pendingDownload
+        ) { item in
+          Button("Cancel", role: .cancel) {}
+          Button("Download \(item.downloadSize)") { space.install(item) }
+        } message: { item in
+          Text("This model will use \(item.downloadSize) of storage on this Mac.")
+        }
+    }
+  }
+
+  private var library: some View {
     PanelLayout(detailFraction: 0.34) {
       HStack {
         Text("Model library").font(.title2.bold())
@@ -26,14 +48,14 @@ struct ModelsView: View {
       }
       Text("On this Mac").font(.headline)
       if space.models.isEmpty {
-        Text("Download a model below or add a local MLX checkpoint.").foregroundStyle(
+        Text("Download a model below or add a local RAX or MLX folder.").foregroundStyle(
           Color.detail)
       }
       ForEach(space.models) { model in
         HStack(spacing: 12) {
           Image(systemName: "cube").font(.title2).foregroundStyle(.tint)
           VStack(alignment: .leading, spacing: 4) {
-            Text(model.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+            Text(model.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
             Text(ByteCountFormatter.string(fromByteCount: model.bytes, countStyle: .file))
               .foregroundStyle(Color.detail)
           }.help(model.id)
@@ -56,28 +78,30 @@ struct ModelsView: View {
         Text("Switching models disconnects the current server.").foregroundStyle(Color.detail)
       }
       Divider().padding(.vertical, 4)
+      HStack {
+        Text("Inferrax RAX models").font(.headline)
+        Spacer()
+        Link("View on Hugging Face ↗", destination: CatalogModel.communityURL)
+      }.id("inferrax")
+      ForEach(CatalogModel.inferrax) { item in modelRow(item) }
+      Divider().padding(.vertical, 4)
       Text("Built-in models").font(.headline)
-      Text(
-        "Choose a model, then select Open chat when it finishes. Click a model name to review its license."
-      )
-      .foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
-      ForEach(CatalogModel.all) { item in modelRow(item) }
+      ForEach(CatalogModel.builtIn) { item in modelRow(item) }
     } detail: {
       Label("Adding more models", systemImage: "book").font(.headline)
       guide(
         "Download from Hugging Face",
-        "Choose From Hugging Face and paste a public model link. Check the size and license, then download the model and select Use model."
+        "Click a model name to review its license, or paste a public link in From Hugging Face. Check the size before downloading, then select Open chat."
       )
       guide(
         "Use an existing model",
-        "Choose Add folder and select the folder containing config.json, tokenizer.json and all SafeTensors files."
+        "Choose Add folder and select the folder containing the configuration, tokenizer and all weight files. Keep RAX manifests and companion folders in place."
       )
       guide(
         "Supported formats",
-        "Look for 4-bit MLX versions of Qwen3.5, Qwen3-Next, Qwen4 MoE or Mistral Large 5. GGUF support is limited to the built-in Gemma 3 model."
+        "Choose sharded RAX models from Inferrax or quantized MLX versions of Qwen3.5, Qwen3-Next, Qwen4 MoE or Mistral Large 5. GGUF support is limited to the built-in Gemma 3 model."
       )
     }
-    .sheet(isPresented: $showImport) { ImportModelView(space: space) }
   }
 
   private func guide(_ title: String, _ text: String) -> some View {
@@ -111,10 +135,15 @@ struct ModelsView: View {
         }
       } else {
         Button {
-          space.install(item)
+          if item.files.contains(RAXManifest.filename) || item.id == CatalogModel.qwen4.id {
+            pendingDownload = item
+          } else {
+            space.install(item)
+          }
         } label: {
           Label("Download", systemImage: "arrow.down.circle")
         }
+        .accessibilityLabel("Download \(item.title), \(item.downloadSize)")
         .disabled(space.download != nil)
       }
     }.padding(.vertical, 4)
@@ -123,19 +152,27 @@ struct ModelsView: View {
 
 private struct ImportModelView: View {
   let space: Workspace
+  let showCommunity: () -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var input = ""
   @State private var result: CatalogModel?
   @State private var error: String?
   @State private var lookup: Task<Void, Never>?
 
+  private var isCommunity: Bool {
+    let link = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let community = CatalogModel.communityURL.absoluteString.lowercased()
+    return link == community || link == community + "/"
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text("Add from Hugging Face").font(.title2.bold())
       VStack(alignment: .leading, spacing: 8) {
         Text(
-          "Find a public 4-bit MLX model in a supported family. Copy its model page link or repository ID."
+          "Paste a public model link or repository ID for a sharded Inferrax RAX or quantized MLX model."
         )
+        Link("Browse Inferrax models ↗", destination: CatalogModel.communityURL)
         Link(
           "Browse Qwen3.5 models from mlx-community ↗",
           destination: URL(string: "https://huggingface.co/mlx-community/models?search=Qwen3.5")!)
@@ -148,14 +185,22 @@ private struct ImportModelView: View {
           result = nil
           error = nil
         }
-      if let result {
-        VStack(alignment: .leading, spacing: 6) {
-          Label(result.downloadSize + " download", systemImage: "arrow.down.circle").fontWeight(
-            .medium)
-          Text(
-            "The model family and file list match. Memory needs depend on your context window. Review the source and license before downloading."
-          )
+      if isCommunity {
+        Text("The model library lists Inferrax models with download sizes and license links.")
           .foregroundStyle(Color.detail)
+      } else if let result {
+        VStack(alignment: .leading, spacing: 6) {
+          if space.models.contains(where: { $0.name == result.id }) {
+            Label(result.title, systemImage: "checkmark.circle").fontWeight(.medium)
+            Text("Already on this Mac · \(result.downloadSize)").foregroundStyle(Color.detail)
+          } else {
+            Label(result.downloadSize + " download", systemImage: "arrow.down.circle")
+              .fontWeight(.medium)
+            Text(
+              "Memory needs depend on your context window. Review the source and license before downloading."
+            )
+            .foregroundStyle(Color.detail)
+          }
           Link("Review model and license ↗", destination: result.url)
         }
       } else if let error {
@@ -171,7 +216,12 @@ private struct ImportModelView: View {
         }
         Spacer()
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        if let item = result {
+        if isCommunity {
+          Button("Show Inferrax models") {
+            dismiss()
+            showCommunity()
+          }.keyboardShortcut(.defaultAction)
+        } else if let item = result {
           if let installed = space.models.first(where: { $0.name == item.id }) {
             Button("Open chat") {
               dismiss()

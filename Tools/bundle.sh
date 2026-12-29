@@ -8,10 +8,15 @@ work="${2:?Supply a temporary build directory}"
 identity="${3:--}"
 resources="$contents/Resources"
 mkdir -p "$contents/MacOS" "$resources" "$work/Inferrax.iconset"
+revision=""
 if [[ -z "${INFERRAX_BINARY:-}" ]]; then
     bash Engine/build.sh
     INFERRAX_BINARY=.build/engine/target/release/inferrax
+    revision="$(git -C "${INFERRAX_SOURCE:-..}" rev-parse --short=7 HEAD 2>/dev/null || true)"
 fi
+version="$(NO_COLOR=1 "$INFERRAX_BINARY" --version | awk '$1 == "inferrax" { print $2 }')"
+[[ -n "$version" ]] || { echo "Cannot determine the Inferrax engine version." >&2; exit 1; }
+printf '%s\n' "$version${revision:+ ($revision)}" > "$resources/InferraxVersion.txt"
 for size in 16 32 128 256 512; do
     base="$work/Inferrax.iconset/icon_${size}x${size}"
     sips -z "$size" "$size" Assets/InferraxUI.png --out "$base.png" >/dev/null

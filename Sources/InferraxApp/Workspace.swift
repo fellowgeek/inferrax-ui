@@ -62,7 +62,9 @@ final class Workspace {
     history =
       (try? JSONDecoder().decode([Conversation].self, from: Data(contentsOf: historyURL))) ?? []
     if let limit = selected?.limit { config.context = min(config.context, limit) }
-    if !draftInstalled { config.useDFlash = nil }
+    if let selected, selected.supportsDFlash && !selected.hasBundledDraft && !draftInstalled {
+      config.useDFlash = nil
+    }
   }
 
   func choose(_ model: LocalModel) {
@@ -73,6 +75,9 @@ final class Workspace {
       engine.stop()
       selected = model
       defaults.set(model.id, forKey: "model")
+      if model.supportsDFlash && !model.hasBundledDraft && !draftInstalled {
+        config.useDFlash = nil
+      }
       if let limit = model.limit, config.context > limit {
         var updated = config
         updated.context = limit
@@ -88,7 +93,7 @@ final class Workspace {
     picker.canChooseDirectories = true
     picker.prompt = "Add model"
     picker.message =
-      "Select the MLX folder containing config.json, tokenizer.json and SafeTensors weights."
+      "Select a RAX or MLX folder with its configuration, tokenizer and all model files."
     guard picker.runModal() == .OK, let url = picker.url else { return }
     do {
       let model = try LocalModel(folder: url)
@@ -101,7 +106,7 @@ final class Workspace {
     } catch {
       self.error =
         (error as? Problem)?.errorDescription
-        ?? "Choose a complete MLX folder with config.json, tokenizer.json and all SafeTensors weights."
+        ?? "Choose a complete RAX or MLX folder with its tokenizer and all weight files."
     }
   }
 

@@ -8,6 +8,14 @@ struct AboutView: View {
       ?? "Development"
   }
 
+  private var engineVersion: String? {
+    guard let url = Bundle.main.url(forResource: "InferraxVersion", withExtension: "txt") else {
+      return nil
+    }
+    return try? String(contentsOf: url, encoding: .utf8).trimmingCharacters(
+      in: .whitespacesAndNewlines)
+  }
+
   var body: some View {
     VStack(spacing: 8) {
       Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84)
@@ -15,8 +23,11 @@ struct AboutView: View {
       Text("By Erfan Reed").font(.title3)
       Text("Version \(version)").foregroundStyle(Color.detail)
       Divider().padding(.vertical, 10)
+      if let engineVersion {
+        Text("Bundled Inferrax \(engineVersion)").fontWeight(.medium).textSelection(.enabled)
+      }
       Text("Inferrax engine and logo by Erfan Zare Chavoshi")
-        .fontWeight(.medium).multilineTextAlignment(.center)
+        .foregroundStyle(Color.detail).multilineTextAlignment(.center)
       Link(
         "View Inferrax on GitHub ↗",
         destination: URL(string: "https://github.com/erfanzar/inferrax")!)

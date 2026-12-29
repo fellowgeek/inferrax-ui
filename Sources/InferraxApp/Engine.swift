@@ -55,8 +55,12 @@ struct Configuration: Equatable, Codable {
     var args = [
       "serve", model.id, "--host", "127.0.0.1", "--port", String(port),
       "--max-model-len", String(context), "--cc", "1", "--thinking", "off", "--plain",
+      "--offline", "--no-disk-cache",
     ]
-    if usesDraft(model) {
+    if model.supportsDFlash && !usesDraft(model) {
+      // Inferrax otherwise auto-attaches a draft from the checkpoint directory.
+      args.append("--no-draft")
+    } else if usesDraft(model) && !model.hasBundledDraft {
       args += ["--draft", CatalogModel.draft.folder.path, "--draft-format", "mxfp4"]
     }
     return args

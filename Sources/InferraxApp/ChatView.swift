@@ -23,7 +23,7 @@ struct ChatView: View {
         transcript
       }
       if space.selected == nil {
-        Text("Download a model or add an MLX folder to chat on this Mac.")
+        Text("Download a model or add a local model folder to chat on this Mac.")
           .foregroundStyle(Color.detail).padding(.vertical, 20)
         HStack(spacing: 12) {
           Button("Browse models") { space.panel = .models }.buttonStyle(.borderedProminent)
@@ -79,8 +79,8 @@ struct ChatView: View {
         } label: {
           HStack(spacing: 7) {
             Image(systemName: "cube").foregroundStyle(dark ? Color.nightBlue : .ocean)
-            Text(String((space.selected?.title ?? "Choose model").prefix(25))).fontWeight(.medium)
-              .lineLimit(1).truncationMode(.middle)
+            Text(space.selected?.title ?? "Choose model").fontWeight(.medium)
+              .lineLimit(1).truncationMode(.middle).frame(maxWidth: 205, alignment: .leading)
           }.padding(.horizontal, 10).frame(height: 30)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
         }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize().disabled(space.busy)

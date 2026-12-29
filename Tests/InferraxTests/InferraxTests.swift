@@ -103,7 +103,7 @@ import Testing
     "config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors.index.json",
     "model.safetensors", "../evil",
   ].map {
-    Snapshot.File(rfilename: $0, size: 123, lfs: .init(sha256: "abc"))
+    Snapshot.File(rfilename: $0, size: 123, lfs: .init(sha256: String(repeating: "a", count: 64)))
   }
   let files = try Snapshot(sha: model.revision, siblings: entries).files(for: model)
   #expect(files.count == 5)
@@ -130,7 +130,11 @@ import Testing
   defer { space.quit() }
   try await owner.start(config, model: model, binary: binary)
   #expect(owner.phase == .running)
-  #expect(!owner.supportsImages)
+  let modelsURL = try #require(URL(string: "\(config.address)/v1/models"))
+  let (metadata, _) = try await Engine.session.data(from: modelsURL)
+  let serverModels = try JSONDecoder().decode(ServerModels.self, from: metadata)
+  #expect(serverModels.data.contains { $0.id == model.name })
+  #expect(owner.supportsImages == serverModels.supportsImages(model.name))
   let other = Engine()
   try await other.start(config, model: model, binary: binary)
   #expect(other.phase == .external)
@@ -175,7 +179,7 @@ import Testing
     #expect(first == second)
     #expect(first != alternate)
   }
-  if model.supportsDFlash {
+  if model.supportsDFlash && ["qwen4_moe_text", "muse_glimmer_text"].contains(model.architecture) {
     config.thinking = true
     config.maxTokens = 32
     space.config = config
@@ -201,6 +205,19 @@ import Testing
     #expect(direct.usedThinking == false)
     #expect(direct.hasAnswer)
     #expect(space.history.count == 1)
+  }
+  if model.hasBundledDraft {
+    config.useDFlash = true
+    config.thinking = false
+    try await owner.start(config, model: model, binary: binary)
+    #expect(owner.speculative?.enabled == true)
+    let direct = try Chat.request(
+      [Message(role: "user", content: "What is two plus two? Answer with one digit.")],
+      model: model.name, config: config)
+    var result: Message?
+    try await Chat.stream(direct, model: model.title, session: Engine.session) { result = $0 }
+    #expect(result?.content.contains("4") == true)
+    #expect(result?.reasoning.isEmpty == true)
   }
 }
 
@@ -329,7 +346,8 @@ import Testing
   #expect(model.url.absoluteString == "https://huggingface.co/owner/checkpoint")
   #expect(model.id == "owner--checkpoint")
   let entries = files.union(["other.py", "unused.safetensors"]).map {
-    Snapshot.File(rfilename: $0, size: 5_400_000_000, lfs: .init(sha256: "fixture"))
+    Snapshot.File(
+      rfilename: $0, size: 5_400_000_000, lfs: .init(sha256: String(repeating: "a", count: 64)))
   }
   let valid = try Snapshot(sha: "snapshot", siblings: entries).files(for: model)
   #expect(Set(valid.map(\.rfilename)) == files)
@@ -638,7 +656,8 @@ import Testing
       "generation_config.json", "model.safetensors.index.json",
     ] + shards
   let entries = files.map {
-    Snapshot.File(rfilename: $0, size: 5_400_000_000, lfs: .init(sha256: "fixture"))
+    Snapshot.File(
+      rfilename: $0, size: 5_400_000_000, lfs: .init(sha256: String(repeating: "a", count: 64)))
   }
   #expect(
     try Snapshot(sha: model.revision, siblings: entries).files(for: model).count == files.count)
@@ -655,7 +674,8 @@ import Testing
   let model = CatalogModel.gemma
   #expect(CatalogModel.all.contains { $0.id == model.id })
   let files = CatalogModel.gemmaSizes.map {
-    Snapshot.File(rfilename: $0.key, size: $0.value, lfs: .init(sha256: "fixture"))
+    Snapshot.File(
+      rfilename: $0.key, size: $0.value, lfs: .init(sha256: String(repeating: "a", count: 64)))
   }
   #expect(try Snapshot(sha: model.revision, siblings: files).files(for: model).count == 2)
   for file in files {

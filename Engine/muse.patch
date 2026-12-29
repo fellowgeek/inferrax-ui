@@ -1,0 +1,26 @@
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -1802,4 +1802,12 @@
+                 ids.push(t_start);
+-                ids.extend(self.encode_plain("assistant")?);
+-                initial_think_close = Some(MUSE_HEADER_SENTINEL);
++                if matches!(effort, "off" | "none") && effective_tools.is_empty() {
++                    // The lowest strength still permits reasoning. Start a direct reply in
++                    // the user channel so short, non-thinking turns spend their budget on text.
++                    ids.extend(self.encode_plain("assistant to=user")?);
++                    ids.push(t_msg);
++                    initial_think_close = None;
++                } else {
++                    ids.extend(self.encode_plain("assistant")?);
++                    initial_think_close = Some(MUSE_HEADER_SENTINEL);
++                }
+             }
+@@ -10281,2 +10289,8 @@
+         }];
++        let (direct, sentinel, _) = tok.render_chat(&simple_msg, &[], "off", &RenderOptions::default()).unwrap();
++        assert_eq!(sentinel, None);
++        assert!(tok.decode_ids_mode(&direct, false).unwrap().ends_with("<|start|>assistant to=user<|message|>"));
++        let (_, sentinel, _) = tok.render_chat(&simple_msg, &tools, "off", &RenderOptions::default()).unwrap();
++        assert_eq!(sentinel, Some(MUSE_HEADER_SENTINEL));
++
+         let conv = vec![

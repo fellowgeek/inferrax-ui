@@ -10,6 +10,7 @@ struct LocalModel: Identifiable, Equatable, Sendable {
   let folder: URL
   let architecture: String
   let supportsDFlash: Bool
+  let hasBundledDraft: Bool
   let bytes: Int64
   let limit: Int?
   var id: String { folder.path }
@@ -18,6 +19,9 @@ struct LocalModel: Identifiable, Equatable, Sendable {
   var title: String {
     if usesGemma { return CatalogModel.gemma.title }
     if name == CatalogModel.qwen4.id { return CatalogModel.qwen4.title + " (MLX)" }
+    if let item = CatalogModel.inferrax.first(where: { $0.id == name }) {
+      return item.title + " (RAX)"
+    }
     return name.replacingOccurrences(of: "-inferrax", with: "")
       .replacingOccurrences(of: "-4bit", with: "").replacingOccurrences(of: "-", with: " ")
   }
@@ -38,8 +42,16 @@ struct LocalModel: Identifiable, Equatable, Sendable {
 
   struct Index: Decodable { let weight_map: [String: String] }
 
-  static func supportedType(_ text: [String: Any]?) throws -> String {
+  static func supportedType(_ text: [String: Any]?, rax: Bool = false) throws -> String {
     let type = text?["model_type"] as? String ?? ""
+    if rax
+      && [
+        "muse_glimmer", "muse_glimmer_text", "inkling2", "inkling2_text", "inkling2_loop",
+        "inkling2_loop_text", "deepseek_v41", "deepseek_v41_text",
+      ].contains(type)
+    {
+      return type
+    }
     guard
       [
         "qwen3_5_text", "qwen3_5_moe_text", "qwen3_5", "qwen3_5_moe", "qwen3_next",
@@ -47,7 +59,7 @@ struct LocalModel: Identifiable, Equatable, Sendable {
       ].contains(type)
     else {
       throw Problem(
-        "Unsupported model. Choose a Qwen3.5, Qwen3-Next, Qwen4 MoE or Mistral Large 5 MLX checkpoint."
+        "Unsupported model. Choose an Inferrax RAX model or a supported Qwen or Mistral MLX checkpoint."
       )
     }
     return type
@@ -60,6 +72,7 @@ struct LocalModel: Identifiable, Equatable, Sendable {
     {
       architecture = "gemma3"
       supportsDFlash = false
+      hasBundledDraft = false
       limit = 131072
       var total: Int64 = 0
       for (filename, expected) in CatalogModel.gemmaSizes {
@@ -81,13 +94,35 @@ struct LocalModel: Identifiable, Equatable, Sendable {
       try JSONSerialization.jsonObject(
         with: Data(contentsOf: folder.appending(path: "config.json"))) as? [String: Any]
     let text = config?["text_config"] as? [String: Any] ?? config
-    let type = try Self.supportedType(text)
+    let manifestURL = folder.appending(path: RAXManifest.filename)
+    let isRAX = FileManager.default.fileExists(atPath: manifestURL.path)
+    let type = try Self.supportedType(text, rax: isRAX)
     architecture = type
+    limit = text?["max_position_embeddings"] as? Int ?? text?["model_max_length"] as? Int
+    if isRAX {
+      let manifest = try JSONDecoder().decode(RAXManifest.self, from: Data(contentsOf: manifestURL))
+      let files = try manifest.files(for: type)
+      for directory in ["draft", "engram"]
+      where files.contains(where: { $0.hasPrefix(directory + "/") }) {
+        let info = try folder.appending(path: directory).resourceValues(forKeys: [
+          .isDirectoryKey, .isSymbolicLinkKey,
+        ])
+        guard info.isDirectory == true, info.isSymbolicLink != true else {
+          throw Problem("Choose a RAX folder with a local \(directory) directory.")
+        }
+      }
+      let sizes = try Self.fileSizes(files, in: folder)
+      try manifest.checkSizes(sizes)
+      bytes = sizes.values.reduce(0, +)
+      hasBundledDraft = files.isSuperset(of: RAXManifest.draft)
+      supportsDFlash = hasBundledDraft
+      return
+    }
+    hasBundledDraft = false
     supportsDFlash =
       type == "qwen4_moe_text" && text?["hidden_size"] as? Int == 2048
       && text?["num_hidden_layers"] as? Int == 40 && text?["vocab_size"] as? Int == 248320
       && text?["num_experts"] as? Int == 256
-    limit = text?["max_position_embeddings"] as? Int
     let index = folder.appending(path: "model.safetensors.index.json")
     var names: Set<String> = ["model.safetensors"]
     if FileManager.default.fileExists(atPath: index.path) {
@@ -98,8 +133,12 @@ struct LocalModel: Identifiable, Equatable, Sendable {
     else {
       throw Problem("This checkpoint has an invalid weight index.")
     }
-    var total: Int64 = 0
-    for name in names.union(["tokenizer.json"]) {
+    bytes = try Self.fileSizes(names.union(["tokenizer.json"]), in: folder).values.reduce(0, +)
+  }
+
+  private static func fileSizes(_ names: Set<String>, in folder: URL) throws -> [String: Int64] {
+    var sizes: [String: Int64] = [:]
+    for name in names {
       let info = try folder.appending(path: name).resourceValues(forKeys: [
         .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey,
       ])
@@ -108,9 +147,9 @@ struct LocalModel: Identifiable, Equatable, Sendable {
       else {
         throw Problem("Choose a complete checkpoint with regular files. Check \(name).")
       }
-      total += Int64(size)
+      sizes[name] = Int64(size)
     }
-    bytes = total
+    return sizes
   }
 }
 
@@ -126,6 +165,12 @@ struct CatalogModel: Identifiable, Sendable {
   var isDraft = false
   var folder: URL { LocalModel.library.appending(path: id) }
   var url: URL { URL(string: "https://huggingface.co/\(organization)/\(repositoryName)")! }
+  var revisionURL: URL {
+    URL(
+      string:
+        "https://huggingface.co/api/models/\(organization)/\(repositoryName)/revision/\(revision)?blobs=true"
+    )!
+  }
 
   private static let mlxFiles: Set<String> = [
     "config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors.index.json",
@@ -148,7 +193,7 @@ struct CatalogModel: Identifiable, Sendable {
     files: ["config.json", "model.safetensors"], isDraft: true)
 
   static let qwen4 = CatalogModel(
-    id: "Qwen4-35B-A3B-MLX-4bit", title: "Qwen4 35B A3B", hint: "Text only · Optional DFlash2",
+    id: "Qwen4-35B-A3B-MLX-4bit", title: "Qwen4 35B A3B", hint: "MLX · Optional DFlash2",
     revision: "6a3a6ed7b4200b658fb10b690d869272e93cb598", downloadSize: "32.15 GB",
     organization: "lmstudio-community", repositoryName: "Qwen4-35B-A3B-MLX-4bit",
     files: mlxFiles.union(["generation_config.json", "chat_template.jinja"])
@@ -164,7 +209,7 @@ struct CatalogModel: Identifiable, Sendable {
     revision: "d0976223747697cb51e056d85c532013931fe52e", downloadSize: "3.34 GB",
     organization: "ggml-org", repositoryName: "gemma-3-4b-it-GGUF", files: Set(gemmaSizes.keys))
 
-  static let all: [CatalogModel] = [
+  static let builtIn: [CatalogModel] = [
     qwen35("0.8B", "Smallest download", "da28692b5f139cb0ec58a356b437486b7dac7462", "645 MB"),
     qwen35("2B", "Good starting point", "674aaa7240b91e8012fcad5d791b7dfe5ba90207", "1.74 GB"),
     qwen35(
@@ -172,8 +217,17 @@ struct CatalogModel: Identifiable, Sendable {
     gemma, qwen4,
   ]
 
+  static let all = builtIn + inferrax
+
+  static func known(owner: String, name: String) -> Self? {
+    all.first {
+      $0.organization.caseInsensitiveCompare(owner) == .orderedSame
+        && $0.repositoryName.caseInsensitiveCompare(name) == .orderedSame
+    }
+  }
+
   static func remote(owner: String, name: String, revision: String, files: Set<String>) -> Self {
-    let known = all.first { $0.organization == owner && $0.repositoryName == name }
+    let known = known(owner: owner, name: name)
     return Self(
       id: known?.id ?? "\(owner)--\(name)", title: name, hint: owner, revision: revision,
       downloadSize: "", organization: owner, repositoryName: name, files: files)
@@ -192,15 +246,26 @@ struct Snapshot: Decodable {
 
   func files(for model: CatalogModel) throws -> [File] {
     let required = model.files
+    let isRAX = required.contains(RAXManifest.filename)
     func isWeight(_ name: String) -> Bool {
-      name.hasSuffix(".safetensors") || name.hasSuffix(".gguf")
+      name.hasSuffix(".safetensors") || name.hasSuffix(".gguf") || name.hasSuffix(".rax")
     }
     let files = siblings.filter { required.contains($0.rfilename) }
     guard sha == model.revision, files.count == required.count,
       Set(files.map(\.rfilename)) == Set(required),
-      files.allSatisfy({ $0.size > 0 && $0.size < 64_000_000_000 }),
-      files.contains(where: { isWeight($0.rfilename) }),
-      files.allSatisfy({ !isWeight($0.rfilename) || $0.lfs != nil })
+      files.allSatisfy({
+        let name = $0.rfilename
+        let isTable = isRAX && RAXManifest.engram.contains(name) && name.hasPrefix("engram/model-")
+        let limit: Int64 = isTable ? 128_000_000_000 : 64_000_000_000
+        let safePath =
+          name.wholeMatch(of: /[A-Za-z0-9_][A-Za-z0-9_.-]*/) != nil
+          || (isRAX && (RAXManifest.draft.contains(name) || RAXManifest.engram.contains(name)))
+        return safePath && $0.size > 0 && $0.size < limit
+      }),
+      files.contains(where: { isRAX ? $0.rfilename.hasSuffix(".rax") : isWeight($0.rfilename) }),
+      files.allSatisfy({
+        !isWeight($0.rfilename) || $0.lfs?.sha256.wholeMatch(of: /[0-9a-f]{64}/) != nil
+      })
     else {
       throw Problem("The model files differ from the expected release. Check for an app update.")
     }
@@ -211,20 +276,19 @@ struct Snapshot: Decodable {
 enum Downloader {
   static func install(
     _ model: CatalogModel, in root: URL = LocalModel.library,
+    configuration: URLSessionConfiguration = .ephemeral,
     progress: @escaping @Sendable (Double) -> Void
   ) async throws -> URL {
-    let api = URL(
-      string:
-        "https://huggingface.co/api/models/\(model.organization)/\(model.repositoryName)/revision/\(model.revision)?blobs=true"
-    )!
-    let session = URLSession(configuration: .ephemeral)
-    defer { session.invalidateAndCancel() }
-    let (data, response) = try await session.data(for: URLRequest(url: api, timeoutInterval: 15))
-    try check(response)
+    let hub = HubClient(configuration: configuration)
+    let data = try await hub.metadata(model.revisionURL)
     let files = try JSONDecoder().decode(Snapshot.self, from: data).files(for: model)
     let total = files.reduce(Int64(0)) { $0 + $1.size }
     let fm = FileManager.default
     let destination = root.appending(path: model.id)
+    guard !fm.fileExists(atPath: destination.path) else {
+      throw Problem(
+        "This model folder already exists. Check it in Finder before downloading again.")
+    }
     let staging = root.appending(path: ".\(UUID().uuidString)")
     try fm.createDirectory(at: staging, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: staging) }
@@ -239,21 +303,11 @@ enum Downloader {
     for file in files {
       try Task.checkCancellation()
       let source = model.url.appending(path: "resolve/\(model.revision)/\(file.rfilename)")
-      let meter = Task { [completed] in
-        while !Task.isCancelled {
-          let tasks = await session.allTasks
-          if let task = tasks.first, !Task.isCancelled {
-            progress(Double(completed + task.countOfBytesReceived) / Double(total))
-          }
-          try? await Task.sleep(for: .milliseconds(200))
-        }
+      let temp = try await hub.download(source) { [completed] received in
+        progress(Double(completed + received) / Double(total))
       }
-      defer { meter.cancel() }
-      let (temp, response) = try await session.download(from: source)
-      meter.cancel()
       progress(Double(completed + file.size) / Double(total))
       defer { try? fm.removeItem(at: temp) }
-      try check(response)
       guard try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(file.size) else {
         throw Problem("Incomplete download of \(file.rfilename). Try again.")
       }
@@ -269,7 +323,10 @@ enum Downloader {
           throw Problem("The download failed verification. Try again.")
         }
       }
-      try fm.moveItem(at: temp, to: staging.appending(path: file.rfilename))
+      let target = staging.appending(path: file.rfilename)
+      try fm.createDirectory(
+        at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try fm.moveItem(at: temp, to: target)
       completed += file.size
     }
     if model.isDraft {
@@ -285,13 +342,5 @@ enum Downloader {
     try Task.checkCancellation()
     try fm.moveItem(at: staging, to: destination)
     return destination
-  }
-
-  private static func check(_ response: URLResponse) throws {
-    guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-      throw Problem(
-        "Hugging Face could not supply this model (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)). Try again later."
-      )
-    }
   }
 }

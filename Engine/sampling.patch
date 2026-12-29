@@ -1,69 +1,77 @@
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -14,3 +14,4 @@
- surgecore = { path = "vendor/surgecore" }
- serde_json = "1"
- tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+@@ -10,6 +10,7 @@
+ [dependencies]
+ half = "2.7"
+ memmap2 = "0.9"
 +rand = "0.9"
+ ring = "0.17"
+ rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ safetensors = "0.7"
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -302,6 +302,7 @@
+@@ -377,6 +377,7 @@
  dependencies = [
   "half",
   "memmap2",
 + "rand",
+  "ring",
+  "rustls",
   "safetensors",
-  "serde_json",
-  "surgecore",
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -11,6 +11,7 @@
- mod qwen;
+@@ -22,6 +22,7 @@
  mod qwen35;
  mod qwen4;
+ pub mod rax;
 +mod sampling;
  pub mod scheduler;
  pub mod server;
  pub mod ui;
 --- a/src/server.rs
 +++ b/src/server.rs
-@@ -1380,6 +1380,7 @@
-         prompt: Vec<u32>,
+@@ -3813,6 +3813,7 @@
          checkpoints: Vec<usize>,
+         multimodal: Option<Arc<PromptMultimodal>>,
          max_tokens: usize,
 +        sampler: Option<crate::sampling::Sampler>,
-         ack: mpsc::SyncSender<Result<CacheLookup, String>>,
-         tx: mpsc::Sender<TokenEvent>,
-     },
-@@ -1542,6 +1543,7 @@
-         prompt: Vec<u32>,
+         method: &'static str,
+         path: &'static str,
+         stream: bool,
+@@ -4073,6 +4074,7 @@
          checkpoints: Vec<usize>,
+         multimodal: Option<Arc<PromptMultimodal>>,
          max_tokens: usize,
 +        body: &Value,
      ) -> Result<(CacheLookup, mpsc::Receiver<TokenEvent>), String> {
-         let prompt_tokens = prompt.len();
          let (ack_tx, ack_rx) = mpsc::sync_channel(1);
-@@ -1551,6 +1553,7 @@
-             prompt,
+         let (tx, rx) = mpsc::channel();
+@@ -4082,6 +4084,7 @@
              checkpoints,
+             multimodal,
              max_tokens,
 +            sampler: crate::sampling::Sampler::parse(body)?,
-             ack: ack_tx,
-             tx,
-         });
-@@ -1851,9 +1854,10 @@
-                                 prompt,
+             method,
+             path,
+             stream,
+@@ -4560,6 +4563,7 @@
                                  checkpoints,
+                                 multimodal,
                                  max_tokens,
 +                                sampler,
-                                 ack,
+                                 method,
+                                 path,
+                                 stream,
+@@ -4567,7 +4571,7 @@
                                  tx,
--                            } => match sched.submit_with_checkpoints(&id, prompt, max_tokens, &checkpoints) {
-+                            } => match sched.submit_with_sampler(&id, prompt, max_tokens, &checkpoints, sampler) {
-                                 Ok(lookup) => {
-                                     total_requests += 1;
-                                     clients.insert(id, tx);
-@@ -2324,6 +2328,7 @@
+                             } => {
+                                 let prompt_tokens = prompt.len();
+-                                match sched.submit_multimodal(&id, prompt, max_tokens, &checkpoints, multimodal) {
++                                match sched.submit_with_sampler(&id, prompt, max_tokens, &checkpoints, multimodal, sampler) {
+                                     Ok(lookup) => {
+                                         if sched.is_deferred(&id) {
+                                             clients.insert(id.clone(), tx);
+@@ -5349,6 +5353,7 @@
      let mut supported_params = vec![
          "max_tokens",
          "max_completion_tokens",
@@ -71,33 +79,41 @@
          "stop",
          "tools",
          "tool_choice",
-@@ -2458,6 +2463,7 @@
-                 &json!({
+@@ -5484,6 +5489,7 @@
+             let mut health = json!({
                      "status": "ok",
                      "engine": "inferrax",
 +                    "supports_sampling": true,
                      "model": state.config.model_name,
                      "template": template,
                      "thinking": state.config.default_thinking,
-@@ -3197,6 +3203,7 @@
-         prompt_ids,
+@@ -6742,6 +6748,7 @@
          checkpoints,
+         multimodal,
          max_tokens,
 +        &val,
      ) {
          Ok(v) => v,
          Err(e) => {
-@@ -3616,6 +3623,7 @@
-         prompt_ids,
+@@ -7392,6 +7399,7 @@
+         checkpoints,
+         multimodal,
+         max_tokens,
++        &val,
+     ) {
+         Ok(v) => v,
+         Err(e) => {
+@@ -8077,6 +8085,7 @@
          Vec::new(),
+         None,
          max_tokens,
 +        &val,
      ) {
          Ok(v) => v,
          Err(e) => {
-@@ -4094,6 +4102,7 @@
-         prompt_ids,
+@@ -8732,6 +8741,7 @@
          checkpoints,
+         multimodal,
          max_tokens,
 +        &val,
      ) {
@@ -105,7 +121,7 @@
          Err(e) => {
 --- a/src/scheduler.rs
 +++ b/src/scheduler.rs
-@@ -32,6 +32,7 @@
+@@ -35,6 +35,7 @@
  }
  
  struct Sequence<'a> {
@@ -113,11 +129,11 @@
      id: String,
      decoder: Option<Decoder<'a>>,
      dflash: Option<dflash2::Session>,
-@@ -295,6 +296,17 @@
-         max_new: usize,
+@@ -692,6 +693,18 @@
          checkpoints: &[usize],
+         multimodal: Option<Arc<PromptMultimodal>>,
      ) -> Result<CacheLookup, String> {
-+        self.submit_with_sampler(id, tokens, max_new, checkpoints, None)
++        self.submit_with_sampler(id, tokens, max_new, checkpoints, multimodal, None)
 +    }
 +
 +    pub(crate) fn submit_with_sampler(
@@ -126,57 +142,111 @@
 +        tokens: Vec<u32>,
 +        max_new: usize,
 +        checkpoints: &[usize],
++        multimodal: Option<Arc<PromptMultimodal>>,
 +        sampler: Option<crate::sampling::Sampler>,
 +    ) -> Result<CacheLookup, String> {
+         let multimodal = multimodal.filter(|m| !m.is_empty());
+         let new_image_keys: Vec<ImageSpanKey> = multimodal.as_ref().map_or_else(Vec::new, |m| m.keys());
          self.healthy()?;
-         if self.ids.contains_key(id) || self.pending.iter().any(|e| e.id == id) {
-             return Err(format!("duplicate request id: {id}"));
-@@ -308,7 +320,8 @@
-         let mut best_miss_len = 0usize;
+@@ -724,7 +737,7 @@
+         // wait until that leader passes the shared boundary and clones its live GPU state
+         // into `prefix_cache` instead of re-prefilling the same prefix concurrently.
+         const COALESCE_MIN_LCP: usize = 512;
+-        if self.prefix_cache_cap > 0
++        if sampler.is_none() && self.prefix_cache_cap > 0
+             && self.max_sequences > 1
+             && self.supports_clone_live
+             && tokens.len() > COALESCE_MIN_LCP
+@@ -772,2 +785,2 @@
+-        self.admit_now(id, tokens, max_new, checkpoints, multimodal)
++        self.admit_now(id, tokens, max_new, checkpoints, multimodal, sampler)
+     }
+@@ -821,6 +834,7 @@
+         max_new: usize,
+         checkpoints: &[usize],
+         multimodal: Option<Arc<PromptMultimodal>>,
++        sampler: Option<crate::sampling::Sampler>,
+     ) -> Result<CacheLookup, String> {
+         let new_image_keys: Vec<ImageSpanKey> = multimodal.as_ref().map_or_else(Vec::new, |m| m.keys());
+         let max_tokens = i64::try_from(max_new).map_err(|_| "max_new exceeds i64::MAX")?;
+@@ -831,7 +845,8 @@
          let mut best_miss_entry_idx: Option<usize> = None;
+         let mut disk_tokens = 0usize;
  
 -        if self.prefix_cache_cap > 0 && !tokens.is_empty() && max_new > 0 && tokens.len() <= self.context_limit {
-+        // Seeded requests always start with fresh decoder state.
++        // Sampled requests start with fresh state, including when the SSD cache is enabled.
 +        if sampler.is_none() && self.prefix_cache_cap > 0 && !tokens.is_empty() && max_new > 0 && tokens.len() <= self.context_limit {
              // (entry_idx, match_len, Option<snap_idx>)
              let mut best: Option<(usize, usize, Option<usize>)> = None;
              for (idx, e) in self.prefix_cache.iter().enumerate() {
-@@ -444,6 +457,7 @@
-         };
-         self.ids.insert(id.to_owned(), handle);
-         self.sequences.insert(handle, Sequence {
-+            sampler,
-             id: id.to_owned(),
-             decoder,
-             dflash,
-@@ -464,7 +478,7 @@
-     }
- 
-     fn maybe_cache_sequence(&mut self, mut seq: Sequence<'a>) {
--        if self.prefix_cache_cap == 0 || seq.computed == 0 || seq.fed_tokens.len() != seq.computed {
-+        if seq.sampler.is_some() || self.prefix_cache_cap == 0 || seq.computed == 0 || seq.fed_tokens.len() != seq.computed {
-             return;
+@@ -1086,7 +1101,7 @@
+                 }
+             }
          }
-         let Some(decoder) = seq.decoder else { return };
-@@ -560,9 +574,13 @@
-             // Keep verification windows intact. Unlike a prompt chunk, every
-             // position projects a logit row and the whole window must fit.
+-        if matched.is_none() && self.prefix_cache_cap == 0 && max_new > 0 && tokens.len() <= self.context_limit {
++        if sampler.is_none() && matched.is_none() && self.prefix_cache_cap == 0 && max_new > 0 && tokens.len() <= self.context_limit {
+             if let Some(entry) = self.try_disk_restore(id, &tokens, &new_image_keys, 0) {
+                 disk_tokens = entry.tokens.len();
+                 matched = Some((entry, true, true));
+@@ -1148,7 +1163,7 @@
+                 (Some(entry.decoder), entry.dflash, entry.tokens, entry.snapshots)
+             }
+             None => {
+-                if self.prefix_cache_cap > 0 || self.kv_store.is_some() {
++                if sampler.is_none() && (self.prefix_cache_cap > 0 || self.kv_store.is_some()) {
+                     self.prefix_misses += 1;
+                 }
+                 (None, None, Vec::new(), Vec::new())
+@@ -1159,7 +1174,7 @@
+             session.push_history(suffix_u32);
+         }
+         let disk_enabled = self.kv_store.is_some();
+-        let pending_checkpoints = if self.prefix_cache_cap > 0 || disk_enabled {
++        let pending_checkpoints = if sampler.is_none() && (self.prefix_cache_cap > 0 || disk_enabled) {
+             select_prefill_checkpoints(checkpoints, cached_len, tokens.len(), &new_image_keys)
+         } else {
+             Vec::new()
+@@ -1202,7 +1217,8 @@
+             prefix_offset: cached_len,
+             prompt_len,
+             computed: cached_len,
+-            prompt_tokens: if cached_len < prompt_len { tokens } else { Vec::new() },
++            prompt_tokens: if sampler.is_none() && cached_len < prompt_len { tokens } else { Vec::new() },
++            sampler,
+             fed_tokens,
+             image_keys: new_image_keys,
+             multimodal,
+@@ -1395,7 +1411,7 @@
+                 continue;
+             }
+             let id = def.id.clone();
+-            match self.admit_now(&def.id, def.tokens, def.max_new, &def.checkpoints, def.multimodal) {
++            match self.admit_now(&def.id, def.tokens, def.max_new, &def.checkpoints, def.multimodal, None) {
+                 Ok(lookup) => {
+                     self.deferred_results.push((id, Ok(lookup)));
+                 }
+@@ -1505,13 +1521,16 @@
+             // 1-token decode rows so single-row layer-major `try_prefill` fires
+             // at full prefill speed instead of falling back to batched decode.
              let verify = !plan.drafts(first).is_empty();
+-            let first_isolated =
 +            // A sampled row needs full logits. Keep greedy rows batched as before.
 +            let sampling = self.sequences[&plan.handles[first]].sampler.is_some();
++            let first_isolated = sampling ||
+                 needs_checkpoint_split(&self.sequences, &plan, first) || is_long_prefill(&plan, first);
              let mut last = first + 1;
              let mut positions = plan.scheduled[first] as usize;
--            while last < plan.len() && last - first < group_size && plan.drafts(last).is_empty() != verify {
-+            while !sampling && last < plan.len() && last - first < group_size
-+                && self.sequences[&plan.handles[last]].sampler.is_none()
-+                && plan.drafts(last).is_empty() != verify {
-                 positions += plan.scheduled[last] as usize;
-                 if verify && positions > Qwen4::BATCH_ROWS { break; }
-                 last += 1;
-@@ -599,7 +617,15 @@
-             };
-             let target_start = time_target.then(std::time::Instant::now);
-             let mut mid_snaps: Vec<crate::decoder::PromptSnapshot> = Vec::new();
+             if !first_isolated {
+                 while last < plan.len()
+                     && last - first < group_size
++                    && self.sequences[&plan.handles[last]].sampler.is_none()
+                     && plan.drafts(last).is_empty() != verify
+                     && !needs_checkpoint_split(&self.sequences, &plan, last)
+                     && !is_long_prefill(&plan, last)
+@@ -1557,7 +1576,15 @@
+             let mut mid_clones: Vec<(usize, Decoder<'a>)> = Vec::new();
+             let mut mid_dflash_caps: Vec<(usize, Vec<Vec<f32>>)> = Vec::new();
+             let mut used_tree = false;
 -            let mut outputs = if verify {
 +            let mut outputs = if sampling {
 +                let sampler = self.sequences.get_mut(&plan.handles[first])
@@ -187,41 +257,42 @@
 +                    Ok((ids, 0, 0, Vec::new()))
 +                }).collect::<Vec<_>>()
 +            } else if verify {
-                 Decoder::verify_chunks_capturing(&mut active, capture_layers)
-             } else {
-                 let single_cps: Vec<usize> = if self.prefix_cache_cap > 0 && last - first == 1 && active.len() == 1 {
-@@ -699,7 +725,7 @@
-                             }
-                         }
-                         sequence.computed += advanced;
--                        if self.prefix_cache_cap > 0 {
-+                        if !sampling && self.prefix_cache_cap > 0 {
-                             sequence.fed_tokens.extend_from_slice(&chunk_tokens[..advanced]);
-                             if !verify {
-                                 if !mid_snaps.is_empty() && i == first {
-@@ -722,7 +748,7 @@
-                         }
+                 let tree_opt = if active.len() == 1 && last - first == 1 {
+                     self.sequences.get_mut(&plan.handles[first]).and_then(|s| s.pending_tree.take())
+                 } else {
+@@ -1765,7 +1792,7 @@
+                         // SSD persistence work collected while `sequence` is borrowed.
+                         let mut disk_mid: Vec<(Vec<u32>, Vec<ImageSpanKey>, crate::decoder::StateExport, bool)> = Vec::new();
+                         let mut disk_end: Option<(Vec<u32>, Vec<ImageSpanKey>, bool)> = None;
+-                        if self.prefix_cache_cap > 0 || self.kv_store.is_some() {
++                        if !sampling && prefix_cache_enabled {
+                             let ram_snaps = self.prefix_cache_cap > 0;
+                             if verify {
+                                 sequence.fed_tokens.push(chunk_tokens[0]);
+@@ -1904,7 +1931,7 @@
                          let start = sampled.len();
                          sampled.extend(ids.iter().map(|&id| id as i32));
+                         sequence.pending_tree = None;
 -                        if !ids.is_empty() && plan.num_draft_tokens_next > 0 && sequence.computed >= sequence.resume_drafting {
 +                        if !sampling && !ids.is_empty() && plan.num_draft_tokens_next > 0 && sequence.computed >= sequence.resume_drafting {
                              let req = self.core.request(handle).ok_or("scheduled request disappeared")?;
                              let remaining = (req.max_tokens - req.num_output()).max(0) as usize;
                              let cap = (plan.num_draft_tokens_next as usize)
-@@ -887,14 +913,14 @@
+@@ -2266,7 +2293,7 @@
              Some(decoder) => decoder,
              None => {
                  let mut d = self.checkpoint.decoder_with_max_model_len(self.max_model_len_override)?;
 -                if self.builtin_mtp {
 +                if sequence.sampler.is_none() && self.builtin_mtp {
-                     d.enable_mtp();
+                     d.enable_mtp()?;
                  }
                  d
+@@ -2278,7 +2305,7 @@
              }
-         };
+         }
          if let Some(df) = self.dflash {
 -            if sequence.dflash.is_none() {
 +            if sequence.sampler.is_none() && sequence.dflash.is_none() {
                  let mut session = df.session()?;
                  session.observe_i32(&request.tokens);
-                 sequence.dflash = Some(session);
+                 session.push_history_i32(&request.tokens);

@@ -253,13 +253,13 @@ struct SettingsView: View {
       Toggle("Thinking", isOn: settings.thinking).toggleStyle(.switch)
         .help("Request reasoning from supported models in this chat app.")
     }
-    if space.selected?.supportsDFlash == true {
+    if let model = space.selected, model.supportsDFlash {
       Divider()
       VStack(alignment: .leading, spacing: 8) {
         HStack {
           Text("DFlash2 acceleration").fontWeight(.medium)
           Spacer()
-          if space.draftInstalled {
+          if model.hasBundledDraft || space.draftInstalled {
             Toggle(
               "Enable DFlash2",
               isOn: Binding(
@@ -278,10 +278,14 @@ struct SettingsView: View {
         Text(
           decoding.wrappedValue.sampling
             ? "DFlash2 is paused for sampled replies. Switch back to Greedy to use it."
-            : "Qwen4 verifies tokens suggested by a smaller draft model. Speed varies by prompt."
+            : "The selected model verifies tokens suggested by a smaller draft model. Speed varies by prompt."
         )
         .foregroundStyle(Color.detail)
-        Link("RadixArk model and license", destination: CatalogModel.draft.url)
+        if model.hasBundledDraft {
+          Text("The draft is included with this model.").foregroundStyle(Color.detail)
+        } else {
+          Link("RadixArk model and license", destination: CatalogModel.draft.url)
+        }
       }
     }
   }
