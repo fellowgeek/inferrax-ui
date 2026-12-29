@@ -8,9 +8,9 @@
 
 Inferrax UI is a free, open-source SwiftUI app by **Erfan Reed** for Apple silicon. The app bundles [Inferrax](https://github.com/erfanzar/inferrax), the Rust and Metal inference engine by **Erfan Zare Chavoshi**. Choose a model and send your first message without installing a CLI, Python or a separate server.
 
-**[Download the latest macOS release (.zip)][download]** · [Published releases](https://github.com/fellowgeek/inferrax-ui/releases)
+**[Download Inferrax UI 0.5.0 for macOS (.zip)][download-0.5.0]** · [Release notes](https://github.com/fellowgeek/inferrax-ui/releases/tag/0.5.0) · [All releases](https://github.com/fellowgeek/inferrax-ui/releases)
 
-Apple silicon · macOS 15 or later
+Apple silicon · macOS 15 or later · Build 9 · 21.4 MB
 
 <p align="center">
   <a href="https://youtu.be/MRnsRNlB7PA">
@@ -20,11 +20,12 @@ Apple silicon · macOS 15 or later
   </a>
 </p>
 
-This README describes [**Inferrax UI 0.5.0 (build 9)**](docs/releases/0.5.0.md). The ZIP above follows the latest published release, which may be earlier. Open **About Inferrax UI** to check the app version and the bundled Inferrax engine version.
+[**New in 0.5.0**](docs/releases/0.5.0.md) · Download [Muse Glimmer 1.5 and four other Inferrax RAX models](#inferrax-rax-models) from the model library. Open **About Inferrax UI** to check the app and engine versions.
 
 [Get started](#get-started) · [Choose a model](#choose-a-model) · [Local API](#local-api) · [Build from source](#build-from-source)
 
-[download]: https://github.com/fellowgeek/inferrax-ui/releases/latest/download/Inferrax.UI.app.zip
+[download-0.5.0]: https://github.com/fellowgeek/inferrax-ui/releases/download/0.5.0/Inferrax.UI.app.zip
+[latest-download]: https://github.com/fellowgeek/inferrax-ui/releases/latest/download/Inferrax.UI.app.zip
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png">
@@ -39,7 +40,7 @@ This README describes [**Inferrax UI 0.5.0 (build 9)**](docs/releases/0.5.0.md).
 
 You need an **Apple silicon Mac** running **macOS 15 or later**, a compatible Metal runtime, and enough storage and unified memory for your model. The app includes the engine. Model weights are a separate download. Once you have a complete local model, you can chat offline.
 
-1. [Download the signed app][download] and double-click `Inferrax.UI.app.zip` to extract it. Drag **Inferrax UI** into **Applications** and open it.
+1. [Download the latest signed app][latest-download] and double-click `Inferrax.UI.app.zip` to extract it. Drag **Inferrax UI** into **Applications** and open it.
 2. Click **Browse models**. For a first run, download **Qwen3.5 2B**. Choose **0.8B** for the smallest download, or **Add folder** if you already have a compatible model.
 3. Click **Open chat**. Confirm the model name below the message field, type a question, and press **Return**. The first message starts the local server and loads the model, which can take a moment.
 4. Close the window when you're done. The app stays in the menu bar. Click the monochrome Inferrax icon to reopen the window, or right-click it for **New Chat**, **Local API**, **About Inferrax UI** and **Quit**.
