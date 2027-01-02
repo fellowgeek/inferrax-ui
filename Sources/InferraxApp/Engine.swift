@@ -34,6 +34,7 @@ struct Configuration: Equatable, Codable {
   var useDFlash: Bool?
   var decoding: DecodingOptions?
   var appearance: AppAppearance?
+  var startServerOnLaunch: Bool?
 
   var replyBudget: Int { min(maxTokens, context - 1) }
 
@@ -95,6 +96,7 @@ struct Health: Decodable {
   let memory: Memory?
   let speculative: Speculation?
   let supports_sampling: Bool?
+  let supports_telemetry: Bool?
 }
 
 struct ServerModels: Decodable {
@@ -151,6 +153,7 @@ final class Engine {
   private(set) var supportsImages = false
   private(set) var memory: Health.Memory?
   private(set) var speculative: Health.Speculation?
+  private(set) var telemetrySource: TelemetrySource?
   var ready: Bool { phase == .running || phase == .external }
   static let session: URLSession = {
     let config = URLSessionConfiguration.ephemeral
@@ -193,6 +196,9 @@ final class Engine {
         )
       }
       supportsSampling = health.supports_sampling == true
+      telemetrySource = health.supports_telemetry == true
+        ? TelemetrySource(address: config.address, model: model.name, context: config.context)
+        : nil
       memory = health.memory
       speculative = health.speculative
       return true
@@ -340,6 +346,7 @@ final class Engine {
     supportsSampling = false
     supportsImages = false
     speculative = nil
+    telemetrySource = nil
     phase = .idle
   }
 }

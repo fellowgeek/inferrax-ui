@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main @MainActor
-final class Application: NSObject, NSApplicationDelegate {
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private let workspace = Workspace()
   private var window: NSWindow!
   private var item: NSStatusItem!
@@ -54,6 +54,7 @@ final class Application: NSObject, NSApplicationDelegate {
     window.toolbar = toolbar
     window.toolbarStyle = .unified
     window.isReleasedWhenClosed = false
+    window.delegate = self
     window.isMovableByWindowBackground = true
     window.minSize = NSSize(width: 590, height: 510)
     window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
@@ -62,6 +63,11 @@ final class Application: NSObject, NSApplicationDelegate {
     window.setFrameAutosaveName("Inferrax Main")
     let event = NSAppleEventManager.shared().currentAppleEvent
     if !Self.isLoginLaunch(event) { show() }
+    workspace.startServerIfConfigured()
+  }
+
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    workspace.windowVisible = window.occlusionState.contains(.visible)
   }
 
   static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {

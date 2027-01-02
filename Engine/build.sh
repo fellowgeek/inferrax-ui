@@ -10,6 +10,7 @@ trap 'rm -rf "$stage"' EXIT
 cp -R "$source_dir"/{Cargo.toml,Cargo.lock,build.rs,src,native,vendor} "$stage/"
 patch -s -f -F 0 -d "$stage" -p1 < Engine/muse.patch
 patch -s -f -F 0 -d "$stage" -p1 < Engine/sampling.patch
+patch -s -f -F 0 -d "$stage" -p1 < Engine/telemetry.patch
 cp Engine/sampling.rs "$stage/src/"
 export CARGO_TARGET_DIR="$work/engine/target"
 cd "$stage"

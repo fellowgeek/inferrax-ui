@@ -8,9 +8,11 @@
 
 Inferrax UI is a free, open-source SwiftUI app by **Erfan Reed** for Apple silicon. The app bundles [Inferrax](https://github.com/erfanzar/inferrax), the Rust and Metal inference engine by **Erfan Zare Chavoshi**. Choose a model and send your first message without installing a CLI, Python or a separate server.
 
-**[Download Inferrax UI 0.5.0 for macOS (.zip)][download-0.5.0]** · [Release notes](https://github.com/fellowgeek/inferrax-ui/releases/tag/0.5.0) · [All releases](https://github.com/fellowgeek/inferrax-ui/releases)
+**[Download the latest signed app for macOS (.zip)][latest-download]** · [0.6.0 release notes](docs/releases/0.6.0.md) · [All releases](https://github.com/fellowgeek/inferrax-ui/releases)
 
-Apple silicon · macOS 15 or later · Build 9 · 21.4 MB
+Apple silicon · macOS 15 or later
+
+**New in 0.6.0** · Watch [live telemetry](#live-telemetry) while a reply streams, or [start the local API automatically](#start-the-api-on-launch) when you open Inferrax UI.
 
 <p align="center">
   <a href="https://youtu.be/MRnsRNlB7PA">
@@ -20,11 +22,8 @@ Apple silicon · macOS 15 or later · Build 9 · 21.4 MB
   </a>
 </p>
 
-[**New in 0.5.0**](docs/releases/0.5.0.md) · Download [Muse Glimmer 1.5 and four other Inferrax RAX models](#inferrax-rax-models) from the model library. Open **About Inferrax UI** to check the app and engine versions.
-
 [Get started](#get-started) · [Choose a model](#choose-a-model) · [Local API](#local-api) · [Build from source](#build-from-source)
 
-[download-0.5.0]: https://github.com/fellowgeek/inferrax-ui/releases/download/0.5.0/Inferrax.UI.app.zip
 [latest-download]: https://github.com/fellowgeek/inferrax-ui/releases/latest/download/Inferrax.UI.app.zip
 
 <picture>
@@ -99,6 +98,7 @@ The app reads imported models in place and also scans `~/.cache/inferrax/models`
 | Listen to a reply | Click the speaker beside a completed reply. Click the stop button to end playback. |
 | Attach images | With an image-capable model selected, click the image button in the composer. Review or remove the previews before sending. |
 | Change models | Choose a model below the message field. The next message loads it. |
+| Monitor a reply | Click the waveform beside **Model library** to open [Telemetry](#live-telemetry). Click it again to return to chat. |
 | Open settings | **⌘,** or the gear button |
 | Close the window or quit | **⌘W** closes the window. **⌘Q** quits the app and stops a server it started. |
 
@@ -108,7 +108,7 @@ Read aloud uses the macOS `say` command and skips reasoning and code blocks. His
 
 For image input, download **Gemma 3 4B** in **Model library → Built-in models**, click **Open chat**, and use the image button beside the send button. You can attach a picture to your first message. Gemma runs locally with the bundled llama.cpp server. For Inferrax checkpoints, the app displays the image button after connecting if the engine reports image support. The app saves JPEG copies up to 2,048 pixels on the longest side with the chat and includes them in subsequent requests. To switch to a text-only model, start a new chat.
 
-In **Settings → General**, select **System**, **Light** or **Dark**. To start quietly in the menu bar, move the app into Applications and enable **Launch at login**. If macOS requests approval, click **Open Login Items…**. The model loads when you chat or start the API.
+In **Settings → General**, select **System**, **Light** or **Dark**. The [Telemetry](#live-telemetry) panel stays dark in all three modes.
 
 ### Read the status indicators
 
@@ -116,6 +116,20 @@ In **Settings → General**, select **System**, **Light** or **Dark**. To start 
 - **Tokens per second** measures generation from the first output to the engine's usage event. Model loading and the wait for the first token are excluded. Very short replies may finish before a reliable rate is available.
 - **≈** marks a live estimate. The app updates it with engine counts when the reply finishes.
 - **Memory** shows the Inferrax process’s physical footprint in GiB, sampled every two seconds. This indicator is unavailable for Gemma. The footer also identifies active decoding modes such as DFlash2 or Sampling.
+
+## Live telemetry
+
+Click the **Telemetry** waveform beside **Model library** in the toolbar. If the local API is stopped, click **Start server**. You can switch back to chat at any time without interrupting a reply.
+
+![Inferrax UI showing Qwen4 generating a reply with live throughput and memory charts, cache meters and recent API requests](docs/screenshots/telemetry.png)
+
+*Qwen4 35B A3B with DFlash2. The cyan row shows the active request. The three rows below it show completed requests.*
+
+- **Throughput** and **Unified memory** show about 24 seconds of activity. The average speed excludes idle samples.
+- **Subsystem telemetry** shows how much of the expert and prefix caches the engine uses and how often it accepts draft tokens.
+- **Live neural stream** lists active requests and up to 32 recent completions from chat and other local clients. Compare **TTFT** (time to first token) with **TOK/S** (generation speed) to see whether the wait came before the reply started or while it streamed. Completion times are in UTC.
+
+The dashboard requires an Inferrax server with telemetry support. If a connected server lacks it, choose an unused port in **Local API** to start the bundled server. Gemma uses llama.cpp and has no Inferrax dashboard.
 
 ## Chat settings
 
@@ -167,6 +181,17 @@ Use the same model in chat and in tools that accept a custom OpenAI or Anthropic
 
 The server listens on loopback and requires no authentication. Other processes on your Mac can send requests. The value `local` is a placeholder for clients that require a key.
 
+### Start the API on launch
+
+Choose a model, then open **Settings → General**. The two switches work independently.
+
+| Setting | What happens |
+| --- | --- |
+| **Launch at login** | Inferrax UI opens quietly in the menu bar when you sign in. Move the app to Applications first. If macOS requests approval, click **Open Login Items…**. |
+| **Start API server on launch** | The next time the app launches, it loads the selected model on the saved port or connects to a matching Inferrax server. This is off by default. |
+
+Enable both to start the server in the background at login. If the saved model is missing, the app leaves the API stopped and asks you to choose a model. Reopening the window after **Stop server** does not restart it.
+
 ### Try a request
 
 These examples use the 2B starter model and the default port. If you chose another model, copy its ID from the panel or run `curl http://127.0.0.1:18085/v1/models`. To check server status, run `curl http://127.0.0.1:18085/health`.
@@ -211,6 +236,8 @@ Switching models stops the app's server or disconnects an external one. Changing
 ## Storage and privacy
 
 Chat generation runs locally. The model browser contacts Hugging Face to check repositories and download files. Links to model pages open in your browser.
+
+While the bundled Inferrax server runs, it keeps a short performance history in memory so you can open Telemetry after a reply finishes. Other processes on this Mac can read the model name, settings, request paths, token counts and timings through the local `/telemetry` endpoint. It excludes prompts, replies and images. The app does not send these metrics off your Mac. Stopping the server clears its performance history.
 
 | Data | Location |
 | --- | --- |
@@ -260,7 +287,7 @@ export INFERRAX_SOURCE="$(cd ../inferrax && pwd)"
 
 The first build downloads the [llama.cpp b13681 Apple silicon release](https://github.com/ggml-org/llama.cpp/releases/tag/b13681) and verifies its pinned SHA-256 digest. Both build paths package the local server, its libraries and license. Model weights are downloaded separately from the app.
 
-The build applies [the sampling patch](Engine/sampling.patch), [sampling implementation](Engine/sampling.rs) and [Muse direct replies](Engine/muse.patch) to a temporary copy of [Inferrax 0.2.0 at the tested revision](https://github.com/erfanzar/inferrax/tree/a44f43da0a2c197ddbda3e8ff3c991eb05cd4693). Your original CLI sources stay unchanged. Review both patches when updating the engine revision. With Thinking off and no tools, the bundled server starts Muse replies in the answer channel so a short reply budget can cover the answer.
+The build applies [the sampling patch](Engine/sampling.patch), [sampling implementation](Engine/sampling.rs), [Muse direct replies](Engine/muse.patch) and [live telemetry](Engine/telemetry.patch) to a temporary copy of [Inferrax 0.2.0 at the tested revision](https://github.com/erfanzar/inferrax/tree/a44f43da0a2c197ddbda3e8ff3c991eb05cd4693). Your original CLI sources stay unchanged. Review the patches when updating the engine revision. With Thinking off and no tools, the bundled server starts Muse replies in the answer channel so a short reply budget can cover the answer.
 
 ### Run in Xcode
 
@@ -281,7 +308,7 @@ open "dist/Inferrax UI.app"
 
 Omit `--dmg` for just the app. Set `CONFIGURATION=debug` for a Swift debug build. The script bundles both servers, their libraries, icons, license and dependency notices. It signs the helpers, libraries and app locally. The standalone app has no runtime dependency on the source tree. Use the Xcode target or the packaging script to run the complete app. A plain `swift build` compiles the Swift executable alone.
 
-To supply a prebuilt helper, set `INFERRAX_BINARY` and `INFERRAX_NOTICES` to absolute paths to the matching Apple silicon executable and dependency notices. These can also be Xcode build settings. Sampling requires a helper that reports `supports_sampling` on `/health`.
+To supply a prebuilt helper, set `INFERRAX_BINARY` and `INFERRAX_NOTICES` to absolute paths to the matching Apple silicon executable and dependency notices. These can also be Xcode build settings. The app checks `/health` for `supports_sampling` and `supports_telemetry` before using those features.
 
 ### Tests
 
@@ -302,7 +329,7 @@ INFERRAX_TEST_PORT=49172 \
 swift test
 ```
 
-It checks server startup, attaching to an existing server, streaming, token counts, memory reporting, configuration mismatches, restarts and shutdown. On compatible Qwen4 and Muse Glimmer checkpoints it also checks seeded sampling, a reasoning-only reply and direct retry. When a DFlash2 draft is included, it starts the engine with that draft and verifies a streamed reply. Tests use temporary history and do not download weights.
+It checks server startup, automatic reconnection on launch, streaming, token counts, memory reporting, configuration mismatches, restarts and shutdown. For helpers that support telemetry, it compares the dashboard’s completed request with the streamed reply. On compatible Qwen4 and Muse Glimmer checkpoints it also checks seeded sampling, a reasoning-only reply and direct retry. When a DFlash2 draft is included, it starts the engine with that draft and verifies a streamed reply. Tests use temporary history and do not download weights.
 
 To test Gemma image input, set `INFERRAX_GEMMA_TEST_MODEL` to the installed Gemma folder and `INFERRAX_GEMMA_TEST_BINARY` to the packaged `llama-server` executable, then run `swift test --filter gemmaImageChat`. Set `INFERRAX_GEMMA_TEST_PORT` to change the test port from 49180.
 

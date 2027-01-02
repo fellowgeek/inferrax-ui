@@ -1,12 +1,13 @@
 import SwiftUI
 
-enum Panel { case chat, models, general, settings, api }
+enum Panel { case chat, telemetry, models, general, settings, api }
 
 @MainActor @Observable
 final class Workspace {
   let engine = Engine()
   let speech = ReplySpeech()
   var panel = Panel.chat
+  var windowVisible = true
   var historyOpen = false
   var showAbout = false
   var models: [LocalModel]
@@ -71,10 +72,10 @@ final class Workspace {
     guard !busy else { return }
     error = nil
     engine.failure = nil
+    defaults.set(model.id, forKey: "model")
     if selected != model {
       engine.stop()
       selected = model
-      defaults.set(model.id, forKey: "model")
       if model.supportsDFlash && !model.hasBundledDraft && !draftInstalled {
         config.useDFlash = nil
       }
@@ -150,6 +151,10 @@ final class Workspace {
     do {
       try value.validate(selected)
       defaults.set(try JSONEncoder().encode(value), forKey: "configuration")
+      if value.startServerOnLaunch == true, config.startServerOnLaunch != true, let selected {
+        // The first available model may have been selected implicitly.
+        defaults.set(selected.id, forKey: "model")
+      }
       config = value
       error = nil
       reconnectIfNeeded()
@@ -169,6 +174,16 @@ final class Workspace {
       }
       start()
     }
+  }
+
+  func startServerIfConfigured() {
+    guard config.startServerOnLaunch == true else { return }
+    // Never load a different model automatically if the saved folder disappeared.
+    guard let selected, selected.id == defaults.string(forKey: "model") else {
+      error = "The saved model is unavailable. Choose a model to start the local API."
+      return
+    }
+    start()
   }
 
   func start() {

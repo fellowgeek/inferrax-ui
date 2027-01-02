@@ -210,10 +210,8 @@ struct SettingsView: View {
           )
         ).labelsHidden().toggleStyle(.switch)
       }
-      Text(
-        "Start quietly in the menu bar when you log in. The model loads when you chat or start the local API."
-      )
-      .foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
+      Text("Open Inferrax UI quietly in the menu bar when you log in.")
+        .foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
       if loginStatus == .requiresApproval {
         Text("Allow Inferrax UI in Login Items to finish setup.").foregroundStyle(.orange)
       }
@@ -222,6 +220,26 @@ struct SettingsView: View {
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
     ) { _ in
       loginStatus = SMAppService.mainApp.status
+    }
+    Divider()
+    VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Text("Start API server on launch").font(.headline)
+        Spacer()
+        Toggle(
+          "Start API server on launch",
+          isOn: Binding(
+            get: { space.config.startServerOnLaunch == true },
+            set: { settings.startServerOnLaunch.wrappedValue = $0 ? true : nil }
+          )
+        ).labelsHidden().toggleStyle(.switch)
+          .disabled(space.selected == nil && space.config.startServerOnLaunch != true)
+      }
+      Text(
+        space.selected == nil
+          ? "Choose a model in the library to start the local API automatically."
+          : "Load the selected model and start the local API when Inferrax UI opens, including at login."
+      ).foregroundStyle(Color.detail).fixedSize(horizontal: false, vertical: true)
     }
   }
 

@@ -1,0 +1,96 @@
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -4029,4 +4029,5 @@
+     stats: Arc<Mutex<LiveStats>>,
+     total_tokens_generated: Arc<AtomicU64>,
++    dashboard: Mutex<(ui::DashboardState, DashboardSample)>,
+     next_req_id: AtomicU64,
+     created_unix: u64,
+@@ -4802,4 +4803,5 @@
+             stats: shared_stats,
+             total_tokens_generated: shared_tokens,
++            dashboard: Mutex::new((ui::DashboardState::new(), DashboardSample::default())),
+             next_req_id: AtomicU64::new(0),
+             created_unix,
+@@ -4942,5 +4944,16 @@
+         let active_conns = Arc::new(AtomicUsize::new(0));
+         let max_conns = (self.shared.config.max_sequences.saturating_mul(4) + 32).max(64);
++        // Keep the terminal HUD's bounded history even while the app is showing chat.
++        let telemetry = self.telemetry();
++        let mut next_sample = Instant::now();
+         while !self.shutdown.load(Ordering::Relaxed) {
++            if self.shared.bound_loopback && Instant::now() >= next_sample {
++                next_sample = Instant::now() + Duration::from_millis(250);
++                let sample = telemetry.dashboard_sample();
++                if let Ok(mut dashboard) = self.shared.dashboard.lock() {
++                    dashboard.0.push_sample(&sample);
++                    dashboard.1 = sample;
++                }
++            }
+             match self.listener.accept() {
+                 Ok((mut stream, _peer)) => {
+@@ -5483,3 +5496,32 @@
+     match (req.method.as_str(), req.path.as_str()) {
++        ("GET", "/telemetry") if state.bound_loopback
++            && stream.peer_addr().is_ok_and(|addr| addr.ip().is_loopback()) => {
++            // Only HUD metadata and counters. Do not expose this response through the API's wildcard CORS.
++            let body = {
++                let dashboard = state.dashboard.lock().unwrap_or_else(|err| err.into_inner());
++                let (history, sample) = &*dashboard;
++                json!({
++                    "model": state.config.model_name,
++                    "max_model_len": state.max_model_len,
++                    "version": ui::VERSION,
++                    "metal": ui::metal_version_badge(),
++                    "created": state.created_unix,
++                    "quant": state.config.target_quant.map_or("native", QuantFormat::name),
++                    "act_quant": state.config.act_quant.name(),
++                    "kv": state.config.kv_cache.name(),
++                    "spec_format": state.spec_format,
++                    "concurrency": state.config.max_sequences,
++                    "expert_budget_bytes": state.config.expert_cache_bytes,
++                    "tps_history": history.tps_history,
++                    "mem_gib_history": history.mem_gib_history,
++                    "peak_tps": history.peak_tps,
++                    "sample": sample,
++                })
++            };
++            let payload = body.to_string();
++            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
++                Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
++                payload.len(), payload);
++        }
+         ("GET", "/health") | ("GET", "/") => {
+             let st = state.stats.lock().map(|g| g.clone()).unwrap_or_default();
+@@ -5499,4 +5541,5 @@
+                     "engine": "inferrax",
+                     "supports_sampling": true,
++                    "supports_telemetry": state.bound_loopback,
+                     "model": state.config.model_name,
+                     "template": template,
+--- a/src/ui.rs
++++ b/src/ui.rs
+@@ -804,4 +804,4 @@
+ /// Cyberpunk neon-gradient header banner for help, serve, chat, and inspect.
+-fn metal_version_badge() -> &'static str {
++pub(crate) fn metal_version_badge() -> &'static str {
+     unsafe extern "C" {
+         fn emlx_metal_runtime_version() -> u32;
+@@ -1143,4 +1143,4 @@
+ /// Live in-flight request row for the Neural Stream panel.
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, serde::Serialize)]
+ pub struct LiveReqView {
+     pub method: String,
+@@ -1158,4 +1158,4 @@
+ /// Completed request record shown in the Neural Stream panel.
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, serde::Serialize)]
+ pub struct CompletedReqView {
+     pub clock: String,
+@@ -1179,4 +1179,4 @@
+ /// Snapshot fed into [`DashboardState::render_frame`] every refresh tick.
+-#[derive(Clone, Debug, Default)]
++#[derive(Clone, Debug, Default, serde::Serialize)]
+ pub struct DashboardSample {
+     pub active_requests: usize,

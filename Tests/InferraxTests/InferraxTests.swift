@@ -135,10 +135,24 @@ import Testing
   let serverModels = try JSONDecoder().decode(ServerModels.self, from: metadata)
   #expect(serverModels.data.contains { $0.id == model.name })
   #expect(owner.supportsImages == serverModels.supportsImages(model.name))
-  let other = Engine()
-  try await other.start(config, model: model, binary: binary)
+  // Relaunching with startup enabled should attach to the matching API without owning it.
+  let suite = UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  defaults.set([model.id], forKey: "imports")
+  let settings = Workspace(historyURL: historyURL, defaults: defaults)
+  settings.selected = model
+  var startup = config
+  startup.startServerOnLaunch = true
+  settings.apply(startup)
+  let relaunched = Workspace(historyURL: historyURL, defaults: defaults)
+  relaunched.startServerIfConfigured()
+  await relaunched.task?.value
+  let other = relaunched.engine
   #expect(other.phase == .external)
+  #expect(other.telemetrySource == owner.telemetrySource)
   other.stop()
+  #expect(other.telemetrySource == nil)
   let request = try Chat.request(
     [Message(role: "user", content: "Count from 1 to 20 in words.")], model: model.name,
     config: config)
@@ -151,6 +165,22 @@ import Testing
   #expect(answer?.promptTokens == promptCount)
   #expect((owner.memory?.phys_footprint_bytes ?? 0) > 0)
   #expect((answer?.tokensPerSecond ?? 0) > 0)
+  if let source = owner.telemetrySource {
+    var dashboard = try await source.snapshot()
+    for _ in 0..<20 where dashboard.sample.recent.isEmpty {
+      try await Task.sleep(for: .milliseconds(50))
+      dashboard = try await source.snapshot()
+    }
+    let row = try #require(dashboard.sample.recent.last)
+    #expect(row.path == "/v1/chat/completions")
+    #expect(row.status == 200)
+    #expect(row.promptTokens == promptCount)
+    #expect(row.outputTokens == answer?.tokens)
+    #expect(row.ttftMs != nil)
+    #expect(dashboard.sample.totalTokensGenerated > 0)
+    #expect(!dashboard.tpsHistory.isEmpty)
+    #expect(dashboard.tpsHistory.count == dashboard.memGibHistory.count)
+  }
   config.context = 8192
   await #expect(throws: Problem.self) {
     try await other.start(config, model: model, binary: binary)
@@ -278,6 +308,7 @@ import Testing
     #"{"port":18085,"context":8192,"maxTokens":2048,"instructions":"","thinking":true}"#.utf8)
   let config = try JSONDecoder().decode(Configuration.self, from: data)
   #expect(config.useDFlash == nil)
+  #expect(config.startServerOnLaunch == nil)
   #expect(config.thinking)
   let legacy = Data(
     #"{"engine":"inferrax","model":"test","max_model_len":8192,"status":"ok"}"#.utf8)
@@ -288,6 +319,7 @@ import Testing
   let health = try JSONDecoder().decode(Health.self, from: dataWithMetrics)
   #expect(health.memory?.phys_footprint_bytes == 31_000_000_000)
   #expect(health.speculative?.enabled == true)
+  #expect(health.supports_telemetry == nil)
 }
 
 @Test func draftRequiresOptInAndCompatibleModel() throws {

@@ -84,6 +84,7 @@ struct Shell: View {
       Group {
         switch space.panel {
         case .chat: ChatView(space: space)
+        case .telemetry: TelemetryView(space: space)
         case .models: ModelsView(space: space)
         case .general, .settings, .api: SettingsView(space: space)
         }
@@ -133,6 +134,11 @@ struct Shell: View {
           space.busy)
       }
       TitleBarDragArea().frame(maxWidth: .infinity, maxHeight: .infinity)
+      IconButton(
+        title: "Telemetry", symbol: "waveform.path.ecg", selected: space.panel == .telemetry
+      ) {
+        space.panel = space.panel == .telemetry ? .chat : .telemetry
+      }.accessibilityAddTraits(space.panel == .telemetry ? .isSelected : [])
       IconButton(
         title: "Model library", symbol: "square.stack.3d.up", selected: space.panel == .models
       ) {
@@ -195,14 +201,16 @@ struct Shell: View {
           Label("\(name)  \(space.progress.percentage)", systemImage: "arrow.down.circle")
             .lineLimit(1).truncationMode(.middle)
         }.buttonStyle(.plain)
-      } else if let memory = space.engine.memory, memory.phys_footprint_bytes > 0 {
+      } else if space.panel != .telemetry, let memory = space.engine.memory,
+        memory.phys_footprint_bytes > 0
+      {
         let bytes = memory.phys_footprint_bytes
         let mode =
           space.panel == .chat && space.config.decoding?.sampling == true
             && space.engine.supportsSampling
           ? "Sampling"
           : (space.engine.speculative?.enabled == true
-            ? (space.engine.speculative?.format == "mtp" ? "MTP" : "DFlash2") : "Standard")
+            ? (space.engine.speculative?.format?.hasPrefix("mtp") == true ? "MTP" : "DFlash2") : "Standard")
         HStack(spacing: 6) {
           if mode != "Standard" { Text(mode).fontWeight(.medium) }
           Image(systemName: "memorychip")
